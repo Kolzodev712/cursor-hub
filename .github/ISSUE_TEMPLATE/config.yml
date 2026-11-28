@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Kolzodev712/cursor-hub/security/advisories/new
+    about: Do not disclose vulnerabilities in public issues. See SECURITY.md.
+  - name: Questions and ideas (Discussions)
+    url: https://github.com/Kolzodev712/cursor-hub/discussions
+    about: If Discussions is enabled for this repository, use it for open-ended questions. Otherwise open a feature proposal or documentation issue.

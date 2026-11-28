@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a confirmed or suspected defect
+title: "[bug] "
+labels: ["bug", "needs-reproduction"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer / CLI (cursor-hub install)
+        - Pack content (rules / commands / agents)
+        - Skills
+        - Engineering doctrine (setup / hooks / gates)
+        - Design log tools / validators
+        - System orchestration (offline CLI / contracts)
+        - Fault-first
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Pack(s) or command involved
+      placeholder: e.g. python-implementation, engineering-doctrine, cursor-hub orchestration simulate
+  - type: input
+    id: revision
+    attributes:
+      label: cursor-hub revision (git SHA or tag)
+      placeholder: e.g. v0.7.0 or abcdef0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, Cursor version, and whether you ran from a git checkout (the supported method)
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or action run
+      description: Exact command line, or the Cursor command/prompt used.
+      render: shell
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Ideally using a disposable target project and `cursor-hub install --dry-run`.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized output
+      description: Redact secrets, tokens and personal paths.
+  - type: markdown
+    attributes:
+      value: |
+        Security vulnerabilities: use https://github.com/Kolzodev712/cursor-hub/security/advisories/new (see SECURITY.md), not this form.

@@ -5,12 +5,22 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cursor-hub"
 version = "0.7.0"
-description = "Install Cursor packs (rules, commands, agents) into a project. Design-log workflow and language workflows for Rust, Python, JS/TS, Terraform."
+description = "Modular AI engineering toolkit for Cursor: reusable workflows, agent skills, project governance, verification gates and offline system orchestration."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-authors = [{ name = "Your Org" }]
-keywords = ["cursor", "cursor-ide", "packs", "workflow", "design-log"]
+authors = [{ name = "Nikola Kolev" }]
+keywords = [
+    "cursor",
+    "cursor-ide",
+    "ai-engineering",
+    "ai-agents",
+    "agent-skills",
+    "agent-orchestration",
+    "developer-tools",
+    "ai-governance",
+    "python",
+]
 classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Added
+
+- **`fault-first` pack (opt-in, v0.1.0)** — Read-only failure analysis: `/fault-first__analyze` command, `fault-first-analyst` agent, and the `fault-first` skill (method, report, sources references). Installs no hooks, is not part of `--lang` bundles, and does not authorize edits, test generation or fault injection. Documented in [docs/fault-first.md](docs/fault-first.md). Tests: `tests/test_fault_first_pack.py`.
+- **`system-orchestration` pack (opt-in, v0.1.0)** — Construction kit for designing and reviewing event-driven AI systems: `/system-orchestration__design` and `/system-orchestration__review`, a scoped non-always-on rule, a read-only reviewer agent, and the `system-orchestration` skill (references, charter/adapter templates, two synthetic examples: repository analysis and maintenance diagnostics). Not part of `all` or any language bundle; installs no hooks.
+- **Offline orchestration supervisor and CLI** — `cursor-hub orchestration schema|validate|simulate|replay` (also `python -m cursor_hub.orchestration`): closed JSON contracts generated from one executable definition, validation, a deterministic event reducer with bounded fixture execution, and optional transactional SQLite checkpoints with read-only replay via an explicit `--journal`. Simulation only: no model calls, services, hooks or real actions; fixture `VERIFIED` means declared fixture checks passed, and identities, usage and evidence are fixture assertions, not authenticated facts. Optional dependency: `pip install -e '.[orchestration]'` (`jsonschema>=4.18,<5`). Documented in [docs/system-orchestration.md](docs/system-orchestration.md) and [docs/system-orchestration-release.md](docs/system-orchestration-release.md). Tests: `tests/test_orchestration.py`.
+- **Isolation and boundary tests** — `tests/test_orchestration_boundaries.py` checks that optional orchestration tooling stays isolated from the default install and that concurrent simulation checkpoints behave correctly. CI installs the optional extra, runs `validate_doctrine_sources.py`, runs the full `unittest` suite, and checks patch whitespace.
+- **Public-release community files** — Rewritten README (problem-first, Git-checkout installation, advisory versus enforced controls), expanded CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, ROADMAP, pull request template and issue forms.
+
+### Changed
+
+- **Installer optional-pack discovery** — A single-argument `cursor-hub install <name>` now recognizes optional packs (including `fault-first` and `system-orchestration`) through the installer's pack index. The legacy interpretation of language shortcuts and target arguments is retained.
+- **Engineering-doctrine gate and setup corrections** — Classified writes now require a verified full read or hook-supplied content; setup schema v2 adds approval staging, Markdown preservation on re-render, and deterministic unknown-fact review (`cursor-hub doctrine setup --review-unknowns`); hub hook merging into `hooks.json` was made safer. Tests: `tests/test_doctrine_corrective.py`, `tests/test_doctrine_gate_mandatory.py`, `tests/test_doctrine_markdown_merge.py`, `tests/test_doctrine_unknowns.py`, `tests/test_doctrine_component_e2e.py`.
+- **Docs** — README, CATALOG, using-packs and pack-versioning updated for the optional packs; added [docs/cursor-hub-corrective-review.md](docs/cursor-hub-corrective-review.md).
+- **Packaging metadata** — Package version `0.7.0`; description, author and keywords updated. Packs, skills and tools are used from a Git checkout (`pip install -e .` from a clone provides the CLI); there is no standalone wheel containing them. Compiled Python bytecode is no longer tracked, and `.gitignore` was strengthened.
+
+### Known limitations
+
+- There is no uninstall or rollback command for installed packs.
+- Orchestration is offline simulation only; no live runtime, authenticated approval, or real artifact verification is provided. See [docs/system-orchestration-release.md](docs/system-orchestration-release.md).
+- Doctrine hooks cover only supported Cursor file-write tools and are not a security boundary.
+
 ## [0.6.0] - 2026-10-05
 
 ### Added
@@ -130,9 +153,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation**: CATALOG.md, using-packs, cursor-primitives, authoring-guidelines, pack-versioning, feature-workflow example.
 - LICENSE (MIT), CHANGELOG.md.
 
-[Unreleased]: https://github.com/your-org/cursor-hub/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/your-org/cursor-hub/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/your-org/cursor-hub/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/your-org/cursor-hub/compare/v0.1.1...v0.2.0
-[0.1.1]: https://github.com/your-org/cursor-hub/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/your-org/cursor-hub/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.4.0...v0.6.0
+[0.4.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/Kolzodev712/cursor-hub/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Kolzodev712/cursor-hub/releases/tag/v0.1.0

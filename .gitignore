@@ -4,3 +4,9 @@ __pycache__/
 .eggs/
 dist/
 build/
+.venv/
+venv/
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

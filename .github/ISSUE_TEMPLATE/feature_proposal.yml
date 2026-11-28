@@ -1,0 +1,60 @@
+name: Feature proposal
+description: Propose an enhancement or new capability
+title: "[enhancement] "
+labels: ["enhancement", "needs-design"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem being solved
+    validations:
+      required: true
+  - type: input
+    id: user
+    attributes:
+      label: Intended user
+      placeholder: e.g. Cursor user in a Python repo, hub maintainer, pack author
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      multiple: true
+      options:
+        - Packs (rules / commands / agents)
+        - Skills
+        - Installer / CLI
+        - Engineering doctrine
+        - Design logs / validators
+        - System orchestration
+        - Docs
+        - CI / tooling
+    validations:
+      required: true
+  - type: textarea
+    id: scrutiny
+    attributes:
+      label: High-scrutiny implications
+      description: Does this touch hooks, installer overwrite behavior, doctrine activation, fail-closed verification, session isolation, permission/execution boundaries, or orchestration lifecycle? See CONTRIBUTING.md.
+  - type: textarea
+    id: enforcement
+    attributes:
+      label: Advisory or enforced?
+      description: Is the behavior only Markdown guidance, or is something mechanically enforced? If enforced, what are the limits?
+  - type: textarea
+    id: verification
+    attributes:
+      label: Suggested verification
+    validations:
+      required: true
