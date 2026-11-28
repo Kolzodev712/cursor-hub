@@ -16,13 +16,16 @@ Implemented in the current release (see [CHANGELOG.md](CHANGELOG.md) and [CATALO
 
 ## Accepted contribution opportunities
 
-Issues will be linked after publication.
+Published issues (start here):
 
-Areas where well-scoped contributions are expected to be welcome, to be confirmed in issues:
-
-- Documentation clarity, examples and quickstart verification on different platforms.
-- Additional tests for installer edge cases (existing files, malformed `hooks.json`, unusual targets).
-- Pack content improvements within the existing structure and authoring guidelines.
+| Issue | Labels |
+|-------|--------|
+| [#2 — Which packs should I install?](https://github.com/Kolzodev712/cursor-hub/issues/2) | good first issue, documentation |
+| [#3 — Engineering-doctrine worked example](https://github.com/Kolzodev712/cursor-hub/issues/3) | help wanted, documentation |
+| [#4 — Authoring skills and `pack.yml`](https://github.com/Kolzodev712/cursor-hub/issues/4) | good first issue, documentation |
+| [#5 — Installer conflict/overwrite tests](https://github.com/Kolzodev712/cursor-hub/issues/5) | help wanted, testing |
+| [#6 — Offline orchestration walkthrough + test](https://github.com/Kolzodev712/cursor-hub/issues/6) | help wanted, documentation, testing |
+| [#7 — Skill audience metadata (design)](https://github.com/Kolzodev712/cursor-hub/issues/7) | needs-design, enhancement |
 
 High-scrutiny areas listed in [CONTRIBUTING.md](CONTRIBUTING.md) still need an issue and design discussion first.
 
