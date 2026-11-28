@@ -60,4 +60,4 @@ Considered only if there is clear, repeated demand from real use:
 - Packaging beyond a Git checkout.
 - Integrations or exports beyond the current design-log export stub.
 
-To suggest something, open a feature proposal issue.
+Community: [Welcome discussion](https://github.com/Kolzodev712/cursor-hub/discussions/8). To suggest something, open a feature proposal issue or use Discussions (Ideas).
