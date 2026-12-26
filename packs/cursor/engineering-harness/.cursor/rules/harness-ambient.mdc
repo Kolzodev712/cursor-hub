@@ -14,10 +14,12 @@ Default operating profile is **delivery**. Investigate immediately. Ask only whe
 5. An accepted implementation objective authorizes routine work inside that scope. Ask again only to change requirements, expand scope, or take restricted actions.
 6. Verify with `cursor-hub verify` (or `python -m cursor_hub verify`) using `.cursor/harness/verification.json`. Do not treat a successful compile, a design-log stamp, or a self-report as evidence. Missing verification config is a blocker, not a license to invent project commands.
 7. Escalate on conflicting requirements, exhausted repair budget, missing environment, or stale evidence you cannot refresh.
-8. A task is complete only when acceptance criteria are addressed, required checks passed, evidence matches the current source fingerprint, and scope was respected. Distinguish READY from human ACCEPTED.
+8. A task is complete only when acceptance criteria are addressed, required checks passed, evidence matches the current source fingerprint, and scope was respected. Distinguish READY from authorized ACCEPTED. Generic `task transition` cannot create those states.
+9. Investigation does not authorize writes. Performance or concurrency work may investigate or implement; record intent separately from task class.
+10. Independent review, when required, must be recorded with `cursor-hub task record-review`. Self-review is not independent review.
 
 Routine work uses a short completion record. Significant public-interface, architecture, concurrency, persistence, reliability, performance, security, or infrastructure decisions need a design log.
 
 Learning/Senior Teacher behavior is **not** active unless the learning profile is installed. Do not apply questions-only first responses during delivery work.
 
-Manual fallbacks: slash commands remain available. Durable state lives under `.cursor/harness/`. Inspect with `cursor-hub task status <id>` and `cursor-hub task evaluate <id>`.
+Manual fallbacks: slash commands remain available. Durable state lives under `.cursor/harness/`. Inspect with `cursor-hub task status <id>`, `cursor-hub task evaluate <id>`, and `cursor-hub doctor .`. These hooks and CLI checks are local process controls, not an operating-system sandbox.

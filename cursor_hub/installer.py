@@ -449,22 +449,39 @@ def detect_install_collisions(pack_dirs: list[str]) -> list[str]:
     return errors
 
 
-def list_owned_relative_files(target: str) -> list[str]:
-    owned: list[str] = []
-    cursor = os.path.join(target, CURSOR_DIR)
-    for sub in (RULES, COMMANDS, AGENTS, HOOKS, TOOLS_DIR, "skills"):
-        base = os.path.join(cursor, sub)
-        if not os.path.isdir(base):
-            continue
-        for dirpath, _, filenames in os.walk(base):
-            for name in filenames:
-                abs_path = os.path.join(dirpath, name)
-                rel = os.path.relpath(abs_path, target).replace("\\", "/")
-                owned.append(rel)
-    hooks_json = os.path.join(cursor, HOOKS_JSON)
-    if os.path.isfile(hooks_json):
-        owned.append(f"{CURSOR_DIR}/{HOOKS_JSON}")
-    return owned
+GITIGNORE_MARK_BEGIN = "# BEGIN cursor-hub harness operational state"
+GITIGNORE_MARK_END = "# END cursor-hub harness operational state"
+GITIGNORE_BLOCK = "\n".join(
+    [
+        GITIGNORE_MARK_BEGIN,
+        ".cursor/harness/tasks/",
+        ".cursor/harness/runs/",
+        ".cursor/harness/bindings.json",
+        ".cursor/harness/active.json",
+        ".cursor/harness/profile.json",
+        ".cursor/harness/*.lock",
+        ".cursor/harness/last_prompt.json",
+        GITIGNORE_MARK_END,
+        "",
+    ]
+)
+
+
+def merge_project_gitignore(target: str, dry_run: bool) -> None:
+    """Add hub operational-state ignores without claiming ownership of .gitignore."""
+    path = os.path.join(target, ".gitignore")
+    existing = ""
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            existing = f.read()
+    if GITIGNORE_MARK_BEGIN in existing:
+        return
+    if dry_run:
+        print("[dry-run] would merge harness operational ignores into .gitignore")
+        return
+    prefix = existing if not existing or existing.endswith("\n") else existing + "\n"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(prefix + GITIGNORE_BLOCK)
 
 
 def ensure_design_log_dir(target: str, dry_run: bool, *, refresh_readme: bool = False) -> None:
@@ -532,22 +549,38 @@ def run_install(
     if not dry_run:
         os.makedirs(os.path.join(target, CURSOR_DIR), exist_ok=True)
 
-    total_r, total_c, total_a = 0, 0, 0
-    total_hooks = 0
+    from cursor_hub.install_plan import apply_plan_copies, hub_hook_entries_from_packs, plan_install
+    from cursor_hub import __version__ as hub_version
+
+    plan = plan_install(repo_root, target, pack_dirs, overwrite=overwrite)
+    if dry_run:
+        print("Installation plan:")
+        for op in plan["operations"]:
+            print(f"  {op['action']}: {op['path']} ({op['classification']})")
+        if plan["obsolete"]:
+            print("  obsolete hub-owned artifacts:")
+            for rel in plan["obsolete"]:
+                print(f"    {rel}")
+        if plan["ambiguous"]:
+            print("  ambiguous ownership (preserved):")
+            for item in plan["ambiguous"]:
+                print(f"    {item.get('path')}: {item.get('reason')}")
+
+    applied = apply_plan_copies(target, plan, dry_run=dry_run)
+    total_r = sum(1 for p in applied["written"] if "/rules/" in p)
+    total_c = sum(1 for p in applied["written"] if "/commands/" in p)
+    total_a = sum(1 for p in applied["written"] if "/agents/" in p)
+    total_skills = sum(1 for p in applied["written"] if "/skills/" in p)
+    total_hooks = sum(1 for p in applied["written"] if "/hooks/" in p and p.endswith(".py"))
     hooks_json_merged = False
     for pack_dir in pack_dirs:
-        r, c, a = merge_cursor_dir(pack_dir, target, overwrite, dry_run)
-        total_r += r
-        total_c += c
-        total_a += a
         meta = read_pack_yml(pack_dir)
         if meta.get("hooks_merge"):
-            total_hooks += merge_hooks_dir(pack_dir, target, overwrite, dry_run)
             merged_ok, hooks_merge_err = merge_hooks_json_from_pack(pack_dir, target, dry_run)
             if hooks_merge_err:
                 print(f"ERROR: {hooks_merge_err}", file=sys.stderr)
                 print(
-                    "Fix or rename the existing hooks.json before reinstalling engineering-doctrine.",
+                    "Fix or rename the existing hooks.json before reinstalling hook-bearing packs.",
                     file=sys.stderr,
                 )
                 return 1
@@ -555,27 +588,22 @@ def run_install(
                 hooks_json_merged = True
             bootstrap_doctrine(pack_dir, target, dry_run)
 
-    skill_names = collect_skill_names(repo_root, pack_dirs)
-    total_skills = 0
-    for skill_name in skill_names:
-        try:
-            n, _ = copy_skill_tree(repo_root, skill_name, target, overwrite, dry_run)
-            total_skills += n
-        except FileNotFoundError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            return 1
-
-    if hooks_json_merged or total_hooks:
-        sync_hub_doctrine_hook(repo_root, target, overwrite=True, dry_run=dry_run)
-
     ensure_design_log_dir(target, dry_run, refresh_readme=refresh_design_log_readme)
-    copy_tools(repo_root, target, dry_run)
+    if dry_run:
+        merge_project_gitignore(target, dry_run=True)
 
     if not dry_run:
         from cursor_hub.install_manifest import collect_owned_files, write_manifest
 
         versions = {}
         resolved_names = []
+        previous_packs = list((plan.get("previous_owned") and []) or [])
+        previous_manifest_packs = []
+        from cursor_hub.install_manifest import load_manifest as _load_manifest
+
+        previous_manifest = _load_manifest(target) or {}
+        previous_manifest_packs = list(previous_manifest.get("packs") or [])
+        previous_versions = dict(previous_manifest.get("component_versions") or {})
         for pack_dir in pack_dirs:
             meta = read_pack_yml(pack_dir)
             name = str(meta.get("name") or os.path.basename(pack_dir))
@@ -583,17 +611,47 @@ def run_install(
             ver = read_pack_version(pack_dir)
             if ver:
                 versions[name] = ver
-        profiles = ["learning"] if "learning" in pack_names else ["delivery"]
-        owned = collect_owned_files(target, list_owned_relative_files(target))
+        merged_packs = []
+        for name in previous_manifest_packs + resolved_names:
+            if name not in merged_packs:
+                merged_packs.append(name)
+        installed_versions = dict(previous_versions)
+        installed_versions.update(versions)
+        profiles = ["delivery"]
+        if "learning" in merged_packs or "learning" in pack_names:
+            profiles.append("learning")
+        owned = collect_owned_files(target, applied["owned_paths"])
+        mixed = []
+        prev_ver = previous_manifest.get("hub_version")
+        if prev_ver and prev_ver != hub_version:
+            mixed.append(f"previous hub_version {prev_ver} upgraded to {hub_version}")
         write_manifest(
             target,
-            hub_version="0.8.0",
-            packs=resolved_names,
-            pack_versions=versions,
+            hub_version=hub_version,
+            packs=merged_packs,
+            pack_versions=installed_versions,
+            requested_pack_versions=versions,
             profiles=profiles,
             owned_files=owned,
+            conflicts=applied["conflicts"],
+            skipped=applied["skipped"],
+            ambiguous=plan["ambiguous"],
+            obsolete=plan["obsolete"],
+            mixed_versions=mixed,
             hub_root=repo_root,
+            shared_config={
+                "hooks.json": {
+                    "ownership": "shared",
+                    "hub_entries": hub_hook_entries_from_packs(pack_dirs),
+                }
+            },
         )
+        if applied["conflicts"]:
+            print("Conflicts (project-owned files preserved):")
+            for item in applied["conflicts"]:
+                print(f"  {item['path']}: {item['reason']}")
+        merge_project_gitignore(target, dry_run=False)
+        _ = previous_packs
 
     if dry_run:
         print("Dry run complete. No files written.")

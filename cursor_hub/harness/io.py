@@ -4,9 +4,12 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Iterator
+
+_LOCK_STATE = threading.local()
 
 try:
     import fcntl
@@ -36,6 +39,26 @@ def atomic_write_json(path: str, data: Any) -> None:
 def read_json(path: str) -> Any:
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def cas_write_json(path: str, data: Any, *, expected_version: int | None) -> None:
+    """Write JSON only if the on-disk record_version matches expected_version.
+
+    Callers must hold exclusive_lock for the containing directory/file.
+    """
+    current_version = None
+    if os.path.isfile(path):
+        try:
+            current = read_json(path)
+        except (OSError, ValueError, json.JSONDecodeError):
+            current = None
+        if isinstance(current, dict):
+            current_version = current.get("record_version")
+    if expected_version is not None and current_version != expected_version:
+        raise ValueError(
+            f"stale writer for {path}: expected record_version {expected_version}, found {current_version}"
+        )
+    atomic_write_json(path, data)
 
 
 def _lock(fh: Any, timeout: float = 5.0) -> None:
@@ -78,9 +101,23 @@ def _unlock(fh: Any) -> None:
 @contextmanager
 def exclusive_lock(lock_path: str, timeout: float = 5.0) -> Iterator[None]:
     os.makedirs(os.path.dirname(lock_path), exist_ok=True)
-    with open(lock_path, "a+", encoding="utf-8") as fh:
-        _lock(fh, timeout=timeout)
+    held = getattr(_LOCK_STATE, "held", None)
+    if held is None:
+        held = {}
+        _LOCK_STATE.held = held
+    key = os.path.abspath(lock_path)
+    if held.get(key):
+        held[key] += 1
         try:
             yield
         finally:
+            held[key] -= 1
+        return
+    with open(lock_path, "a+", encoding="utf-8") as fh:
+        _lock(fh, timeout=timeout)
+        held[key] = 1
+        try:
+            yield
+        finally:
+            held[key] = 0
             _unlock(fh)

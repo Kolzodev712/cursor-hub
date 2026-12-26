@@ -113,14 +113,44 @@ def file_matches_any_marker_set(path: str, marker_sets: list[list[str]]) -> bool
     return False
 
 
-def file_has_workflow_stamp_for_step(path: str, step_id: str) -> bool:
-    """True if file contains an exact standalone line `[cursor-hub workflow] step=<step_id>`."""
+def _stamp_fields(line: str) -> dict[str, str]:
+    text = line.strip()
+    if not text.startswith(WORKFLOW_STEP_STAMP_PREFIX):
+        return {}
+    rest = text[len("[cursor-hub workflow]") :].strip()
+    fields: dict[str, str] = {}
+    for part in rest.split():
+        if "=" in part:
+            key, value = part.split("=", 1)
+            fields[key] = value
+    return fields
+
+
+def file_has_workflow_stamp_for_step(
+    path: str,
+    step_id: str,
+    *,
+    task_id: str | None = None,
+    fingerprint: str | None = None,
+) -> bool:
+    """True if file contains a workflow stamp for this step.
+
+    When task_id or fingerprint is required, the stamp line itself must carry those
+    bindings. A task id appearing elsewhere in the document is not enough.
+    """
     expected = f"{WORKFLOW_STEP_STAMP_PREFIX}{step_id}"
     try:
         with open(path, "r", encoding="utf-8") as f:
             for line in f:
-                if line.strip() == expected:
-                    return True
+                stripped = line.strip()
+                fields = _stamp_fields(stripped)
+                if fields.get("step") != step_id and stripped != expected:
+                    continue
+                if task_id and fields.get("task") != task_id:
+                    continue
+                if fingerprint and fields.get("fingerprint") != fingerprint:
+                    continue
+                return True
     except OSError:
         return False
     return False
@@ -138,15 +168,29 @@ def file_contains_any_stamp_line(path: str) -> bool:
     return False
 
 
-def file_matches_workflow_step(path: str, step_id: str) -> bool:
+def file_matches_workflow_step(
+    path: str,
+    step_id: str,
+    *,
+    task_id: str | None = None,
+    fingerprint: str | None = None,
+) -> bool:
     """Stamp line for this step, or legacy markers for this step."""
-    if file_has_workflow_stamp_for_step(path, step_id):
+    if file_has_workflow_stamp_for_step(path, step_id, task_id=task_id, fingerprint=fingerprint):
         return True
+    if task_id or fingerprint:
+        return False
     legacy = STEP_LEGACY_MARKERS.get(step_id, [])
     return file_matches_any_marker_set(path, legacy)
 
 
-def most_recent_matching_md_file_for_step(log_dir: str, step_id: str) -> tuple[str | None, float]:
+def most_recent_matching_md_file_for_step(
+    log_dir: str,
+    step_id: str,
+    *,
+    task_id: str | None = None,
+    fingerprint: str | None = None,
+) -> tuple[str | None, float]:
     """Return most recently modified .md file that matches this workflow step."""
     if not os.path.isdir(log_dir):
         return None, 0.0
@@ -158,7 +202,7 @@ def most_recent_matching_md_file_for_step(log_dir: str, step_id: str) -> tuple[s
         path = os.path.join(log_dir, name)
         if not os.path.isfile(path):
             continue
-        if not file_matches_workflow_step(path, step_id):
+        if not file_matches_workflow_step(path, step_id, task_id=task_id, fingerprint=fingerprint):
             continue
         mtime = os.path.getmtime(path)
         if mtime > best_mtime:
@@ -212,41 +256,33 @@ def main() -> int:
         return 1
 
     if args.step:
-        match_path, _match_mtime = most_recent_matching_md_file_for_step(log_dir, args.step)
+        match_path, _match_mtime = most_recent_matching_md_file_for_step(
+            log_dir,
+            args.step,
+            task_id=args.task,
+            fingerprint=args.fingerprint,
+        )
         if not match_path:
             print(
                 f"validate_workflow_design_log: step '{args.step}' not recorded in any design log.",
                 file=sys.stderr,
             )
+            extra = ""
+            if args.task or args.fingerprint:
+                extra = (
+                    " When --task/--fingerprint are supplied, the stamp line must be "
+                    f"`{WORKFLOW_STEP_STAMP_PREFIX}{args.step} task=<id> fingerprint=<sha>`."
+                )
             print(
                 "  Expected an exact line: "
                 f"`{WORKFLOW_STEP_STAMP_PREFIX}{args.step}` "
                 "or legacy markers: "
-                f"{STEP_LEGACY_MARKERS[args.step]}",
+                f"{STEP_LEGACY_MARKERS[args.step]}."
+                + extra,
                 file=sys.stderr,
             )
             print(f"  Most recent file: {path}", file=sys.stderr)
             return 1
-        if args.task or args.fingerprint:
-            try:
-                with open(match_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-            except OSError:
-                content = ""
-            if args.task and args.task not in content:
-                print(
-                    f"validate_workflow_design_log: log {os.path.basename(match_path)} "
-                    f"does not mention task id {args.task}. A historical marker is not enough.",
-                    file=sys.stderr,
-                )
-                return 1
-            if args.fingerprint and args.fingerprint not in content:
-                print(
-                    f"validate_workflow_design_log: log {os.path.basename(match_path)} "
-                    f"does not mention source fingerprint {args.fingerprint}.",
-                    file=sys.stderr,
-                )
-                return 1
         print(f"OK: design log updated with {args.step} step: {os.path.basename(match_path)}")
         return 0
 

@@ -86,19 +86,38 @@ def cmd_doctrine_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
-    from cursor_hub.install_manifest import detect_local_modifications, load_manifest, manifest_path
+    from cursor_hub.hooks_merge import is_hub_owned_hook, parse_hooks_json_file, write_hooks_json
+    from cursor_hub.install_manifest import (
+        detect_local_modifications,
+        load_manifest,
+        manifest_path,
+        resolve_owned_path,
+    )
+    from cursor_hub.install_plan import migrate_manifest
 
     target = os.path.abspath(args.target)
-    manifest = load_manifest(target)
-    if not manifest:
+    raw = load_manifest(target)
+    if not raw:
         print("No .cursor/cursor-hub-manifest.json found; nothing to uninstall.", file=sys.stderr)
         return 1
-    mods = detect_local_modifications(target, manifest)
+    if not isinstance(raw.get("owned_files"), dict):
+        print("Manifest is malformed; refusing to delete files.", file=sys.stderr)
+        return 1
+    from cursor_hub.installer import get_hub_root
+
+    migrated = migrate_manifest(target, raw, hub_root=raw.get("hub_root") or get_hub_root())
+    owned = migrated["owned_files"]
+    mods = detect_local_modifications(target, {"owned_files": owned})
     modified = {m["path"] for m in mods}
     removed = 0
     skipped = 0
-    for rel in sorted((manifest.get("owned_files") or {})):
-        path = os.path.join(target, rel)
+    unsafe = 0
+    for rel in sorted(owned):
+        path = resolve_owned_path(target, rel)
+        if path is None:
+            print(f"skip unsafe manifest path: {rel}")
+            unsafe += 1
+            continue
         if rel in modified:
             print(f"skip locally modified: {rel}")
             skipped += 1
@@ -107,14 +126,65 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             print(f"[dry-run] would remove {rel}")
             removed += 1
             continue
-        if os.path.isfile(path):
+        if os.path.isfile(path) and not os.path.islink(path):
             os.remove(path)
             removed += 1
-    if not args.dry_run:
+        elif os.path.islink(path):
+            print(f"skip symlink: {rel}")
+            skipped += 1
+    hooks_path = os.path.join(target, ".cursor", "hooks.json")
+    existing, err = parse_hooks_json_file(hooks_path)
+    if err:
+        print(f"hooks.json left unchanged: {err}")
+    elif existing:
+        hooks = existing.get("hooks") or {}
+        changed = False
+        for event, entries in list(hooks.items()):
+            if not isinstance(entries, list):
+                continue
+            kept = [e for e in entries if not (isinstance(e, dict) and is_hub_owned_hook(e))]
+            if kept != entries:
+                changed = True
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event, None)
+        if changed:
+            if args.dry_run:
+                print("[dry-run] would remove hub-owned hook entries from hooks.json")
+            else:
+                if hooks:
+                    existing["hooks"] = hooks
+                    write_hooks_json(hooks_path, existing, dry_run=False)
+                elif os.path.isfile(hooks_path):
+                    os.remove(hooks_path)
+    from cursor_hub.installer import GITIGNORE_MARK_BEGIN, GITIGNORE_MARK_END
+
+    gitignore = os.path.join(target, ".gitignore")
+    if os.path.isfile(gitignore):
+        with open(gitignore, encoding="utf-8") as f:
+            body = f.read()
+        if GITIGNORE_MARK_BEGIN in body and GITIGNORE_MARK_END in body:
+            start = body.index(GITIGNORE_MARK_BEGIN)
+            end = body.index(GITIGNORE_MARK_END) + len(GITIGNORE_MARK_END)
+            updated = (body[:start] + body[end:]).replace("\n\n\n", "\n\n")
+            if args.dry_run:
+                print("[dry-run] would remove hub harness ignore block from .gitignore")
+            else:
+                with open(gitignore, "w", encoding="utf-8") as f:
+                    f.write(updated.lstrip("\n") if updated.strip() else "")
+    for item in migrated.get("ambiguous") or []:
+        print(f"preserved ambiguous path: {item.get('path')} ({item.get('reason')})")
+    if not args.dry_run and skipped == 0 and unsafe == 0 and not migrated.get("ambiguous"):
         mpath = manifest_path(target)
         if os.path.isfile(mpath):
             os.remove(mpath)
-    print(f"Uninstall complete: removed={removed} skipped_modified={skipped}")
+    elif not args.dry_run:
+        print("Manifest retained because some owned, modified, or ambiguous paths remain.")
+    print(
+        f"Uninstall complete: removed={removed} skipped_modified={skipped} "
+        f"unsafe={unsafe} ambiguous={len(migrated.get('ambiguous') or [])}"
+    )
     return 0
 
 
@@ -165,7 +235,7 @@ def main() -> int:
     install_parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Overwrite existing rule/command/agent files",
+        help="Refresh previously hub-owned files, including locally modified hub copies. Does not replace project-owned files.",
     )
     install_parser.add_argument(
         "--refresh-design-log-readme",

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-26
+
+### Fixed
+
+- Installation ownership is planned from hub sources and prior verified ownership. Destination-directory scans no longer mark project files as hub-owned.
+- Uninstall preserves project-owned files, locally modified hub files, ambiguous legacy paths, and unrelated `hooks.json` entries. Manifest paths are checked for traversal and symlink escape.
+- Source fingerprints ignore harness operational state and cover additional project inputs such as SQL, Dockerfiles, and fixtures.
+- READY and ACCEPTED require current evidence. Generic transitions cannot create those states.
+- Specialized completion checks run through the same required-check selection used by evaluation. `verify --task --check` forwards the requested identifiers.
+- Verification that mutates relevant inputs is recorded as `MUTATED`. `ModuleNotFoundError` is not automatically classified as an environment blocker.
+- Task updates use locked compare-and-swap writes. Conversation and worktree bindings replace the single active-task pointer.
+- Repair, verification, review, and continuation budgets are accounted separately and persist across sessions.
+
+### Added
+
+- `cursor-hub doctor .`
+- Task operations: `list`, `resume`, `cancel`, `accept`, `mark-ready`, `evidence`, `findings`, `record-review`, `report`.
+- Conservative 0.8.0 manifest migration and [docs/migration-0.8.1.md](docs/migration-0.8.1.md).
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
@@ -176,7 +195,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation**: CATALOG.md, using-packs, cursor-primitives, authoring-guidelines, pack-versioning, feature-workflow example.
 - LICENSE (MIT), CHANGELOG.md.
 
-[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.4.0...v0.6.0

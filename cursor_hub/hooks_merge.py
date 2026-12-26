@@ -10,6 +10,8 @@ HUB_HOOK_SCRIPT_MARKERS: tuple[str, ...] = (
     "doctrine_enforcement.py",
     "doctrine_setup_gate.py",
     "harness_stop.py",
+    "harness_bootstrap.py",
+    "harness_write_gate.py",
     "cursor-hub stop-hook",
     "cursor_hub.harness",
 )

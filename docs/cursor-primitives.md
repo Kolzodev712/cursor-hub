@@ -33,7 +33,7 @@ Use this table to choose the right primitive or to author new ones; see [authori
 
 ## Hooks
 
-**Hooks:** The **engineering-harness** pack merges a stop hook that may request bounded continuation. The optional **engineering-doctrine** pack merges write gates (for example, require project doctrine reads before writes to classified paths). See [harness.md](harness.md) and [engineering-doctrine.md](engineering-doctrine.md).
+**Hooks:** The **engineering-harness** pack merges bootstrap, write-gate, and stop hooks. The optional **engineering-doctrine** pack merges write gates (for example, require project doctrine reads before writes to classified paths). See [harness.md](harness.md) and [engineering-doctrine.md](engineering-doctrine.md). Live hook delivery remains unverified until captured from the target runtime.
 
 **Skills:** Hub skills live under `skills/` in the repo; packs may declare `skills:` dependencies in `pack.yml` for automatic install into `.cursor/skills/`.
 

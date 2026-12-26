@@ -2,7 +2,7 @@
 
 A modular toolkit for Cursor-based AI engineering: reusable workflows, agent skills, project governance, verification gates, and an optional offline system-orchestration kit. You install the parts you want into a project's `.cursor/` directory from a Git checkout of this repository.
 
-Version 0.8.0 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
+Version 0.8.1 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
 
 ## What problems does cursor-hub solve?
 
@@ -101,17 +101,17 @@ The installer writes only inside the target's `.cursor/`:
 
 ### Conflicts and overwrite behaviour
 
-- **Default:** an existing rule, command, agent or skill file is **skipped**, not replaced.
-- **`--overwrite`:** replaces colliding hub-owned rule, command, agent, skill and hook-script files. It never replaces numbered design logs or bootstrapped `.cursor/doctrine/` project files.
+- **Default:** the installer plans each destination. New hub files are written. Unmodified previously hub-owned files are kept unless `--overwrite` is set. Project-owned collisions are skipped and reported.
+- **`--overwrite`:** refreshes previously hub-owned files, including locally modified hub copies. It does not replace project-owned files, numbered design logs, or bootstrapped `.cursor/doctrine/` project files.
 - **Always refreshed on doctrine install:** the hub-owned doctrine hook scripts and their `hooks.json` entries.
 - **`--refresh-design-log-readme`:** an explicit escape hatch that overwrites `.cursor/design-log/README.md` only.
 - Use `--dry-run` first. Re-running an install is the supported way to add packs or pick up hub updates.
 
 ### Uninstall
 
-Installs write `.cursor/cursor-hub-manifest.json`. `cursor-hub uninstall <target>` removes unmodified hub-owned files listed there. Locally modified files are skipped. Numbered design logs and project doctrine are never treated as hub-owned. Review `git status` after uninstall; `hooks.json` may still contain hub hook entries.
+Installs write `.cursor/cursor-hub-manifest.json`. `cursor-hub uninstall <target>` removes unmodified verified hub-owned files and hub hook entries. Locally modified files, project-owned files, and ambiguous legacy paths are preserved. Numbered design logs and project doctrine are never treated as hub-owned. `hooks.json` remains when unrelated entries exist.
 
-Day-to-day harness use: [docs/harness.md](docs/harness.md). Upgrade notes: [docs/migration-0.8.md](docs/migration-0.8.md).
+Day-to-day harness use: [docs/harness.md](docs/harness.md). Upgrade notes: [docs/migration-0.8.1.md](docs/migration-0.8.1.md). Diagnose with `cursor-hub doctor .`.
 
 ## Which components are optional?
 

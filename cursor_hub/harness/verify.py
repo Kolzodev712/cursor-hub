@@ -2,16 +2,17 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import time
 from datetime import datetime, timezone
 from typing import Any
 
-from .config import ConfigError, load_verification_config
-from .fingerprint import config_fingerprint, fingerprint_source_state
+from .config import ConfigError, load_verification_config, required_checks_for
+from .fingerprint import FingerprintError, config_fingerprint, fingerprint_source_state
 from .io import atomic_write_json, exclusive_lock, read_json
 
-RESULT_CLASSES = frozenset({"PASSED", "FAILED", "BLOCKED", "TIMED_OUT", "SKIPPED", "STALE"})
+RESULT_CLASSES = frozenset({"PASSED", "FAILED", "BLOCKED", "TIMED_OUT", "SKIPPED", "STALE", "MUTATED"})
 OUTPUT_LIMIT = 64_000
 
 
@@ -33,39 +34,86 @@ def _trim(text: str) -> str:
     return text[:OUTPUT_LIMIT] + "\n...[truncated]...\n"
 
 
-def classify_failure(exit_status: int | None, stderr: str, timed_out: bool) -> str:
+def _decode(data: str | bytes | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return data
+
+
+def classify_execution(
+    *,
+    exit_status: int | None,
+    stdout: str,
+    stderr: str,
+    timed_out: bool,
+    missing_executable: bool,
+) -> dict[str, str]:
+    observed = {
+        "exit_status": "" if exit_status is None else str(exit_status),
+        "timed_out": "true" if timed_out else "false",
+    }
     if timed_out:
-        return "TIMED_OUT"
-    blob = (stderr or "").lower()
-    env_markers = (
-        "command not found",
-        "no such file or directory",
-        "is not recognized as",
-        "modulenotfounderror",
-        "cannot find module",
-    )
-    if any(m in blob for m in env_markers):
-        return "BLOCKED"
+        return {
+            "classification": "TIMED_OUT",
+            "observed": "process exceeded timeout",
+            "diagnostic": "timeout",
+            "cause": "UNKNOWN",
+        }
+    if missing_executable:
+        return {
+            "classification": "BLOCKED",
+            "observed": "configured executable was not found",
+            "diagnostic": stderr or "missing executable",
+            "cause": "MISSING_EXECUTABLE",
+        }
+    blob = f"{stdout}\n{stderr}".lower()
+    diagnostic = "none"
+    if "modulenotfounderror" in blob or "cannot find module" in blob:
+        diagnostic = "unresolved import or module"
+    elif "no such file or directory" in blob:
+        diagnostic = "missing path reported by the command"
     if exit_status == 0:
-        return "PASSED"
-    return "FAILED"
+        return {
+            "classification": "PASSED",
+            "observed": "command exited 0",
+            "diagnostic": diagnostic,
+            "cause": "NONE",
+        }
+    return {
+        "classification": "FAILED",
+        "observed": f"command exited {exit_status}",
+        "diagnostic": diagnostic,
+        "cause": "UNKNOWN",
+    }
 
 
-def _required_checks(cfg: dict[str, Any], level: str, task_class: str | None) -> list[str]:
-    if task_class:
-        class_cfg = (cfg.get("task_classes") or {}).get(task_class) or {}
-        if level == "specialized":
-            return list(class_cfg.get("specialized") or [])
-        if level in class_cfg:
-            return list(class_cfg.get(level) or [])
-        if level == "completion" and "completion" in class_cfg:
-            return list(class_cfg.get("completion") or [])
-    levels = cfg.get("levels") or {}
-    if level in levels:
-        return list(levels[level])
-    if level == "fast":
-        return list(levels.get("fast") or [])
-    return list((cfg.get("checks") or {}).keys())
+def classify_failure(exit_status: int | None, stderr: str, timed_out: bool) -> str:
+    """Compatibility wrapper. Missing modules are failures, not automatic blockers."""
+    return classify_execution(
+        exit_status=exit_status,
+        stdout="",
+        stderr=stderr,
+        timed_out=timed_out,
+        missing_executable=False,
+    )["classification"]
+
+
+def _generated_set(cfg: dict[str, Any]) -> set[str]:
+    return {str(x).replace("\\", "/") for x in (cfg.get("generated_artifacts") or [])}
+
+
+def _changed_relevant_paths(before: dict[str, Any], after: dict[str, Any], generated: set[str]) -> list[str]:
+    before_map = {e["path"]: e["sha256"] for e in before.get("files") or []}
+    after_map = {e["path"]: e["sha256"] for e in after.get("files") or []}
+    changed = []
+    for path in sorted(set(before_map) | set(after_map)):
+        if path in generated or any(path == g or path.startswith(g.rstrip("/") + "/") for g in generated):
+            continue
+        if before_map.get(path) != after_map.get(path):
+            changed.append(path)
+    return changed
 
 
 def run_check(
@@ -80,41 +128,57 @@ def run_check(
     argv = list(spec["argv"])
     cwd_rel = spec.get("cwd", cfg.get("working_directory", "."))
     cwd = os.path.abspath(os.path.join(root, cwd_rel))
+    root_abs = os.path.abspath(root)
+    try:
+        if os.path.commonpath([root_abs, cwd]) != root_abs:
+            raise ConfigError(f"check {check_id}: cwd escapes project root")
+    except ValueError as e:
+        raise ConfigError(f"check {check_id}: cwd escapes project root") from e
     timeout = float(spec.get("timeout_seconds", cfg.get("timeout_seconds", 120)))
     started = time.time()
     started_iso = _now()
     timed_out = False
+    missing_executable = False
     exit_status: int | None = None
     stdout = ""
     stderr = ""
-    classification = "FAILED"
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             argv,
             cwd=cwd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
             shell=False,
-            check=False,
+            start_new_session=True,
         )
-        exit_status = proc.returncode
-        stdout = proc.stdout or ""
-        stderr = proc.stderr or ""
-        classification = classify_failure(exit_status, stderr, False)
-        if exit_status == 0:
-            classification = "PASSED"
-    except subprocess.TimeoutExpired as e:
-        timed_out = True
-        stdout = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        stderr = (e.stderr or "") if isinstance(e.stderr, str) else "timed out"
-        classification = "TIMED_OUT"
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            exit_status = proc.returncode
+            stdout = _decode(out)
+            stderr = _decode(err)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            out, err = proc.communicate()
+            stdout = _decode(out)
+            stderr = _decode(err) or "timed out"
     except FileNotFoundError as e:
+        missing_executable = True
         stderr = str(e)
-        classification = "BLOCKED"
     except OSError as e:
+        missing_executable = True
         stderr = str(e)
-        classification = "BLOCKED"
+    judged = classify_execution(
+        exit_status=exit_status,
+        stdout=stdout,
+        stderr=stderr,
+        timed_out=timed_out,
+        missing_executable=missing_executable,
+    )
     finished = time.time()
     record = {
         "task_id": task_id,
@@ -125,7 +189,10 @@ def run_check(
         "completed_at": _now(),
         "duration_seconds": round(finished - started, 3),
         "exit_status": exit_status,
-        "classification": classification,
+        "classification": judged["classification"],
+        "observed": judged["observed"],
+        "diagnostic": judged["diagnostic"],
+        "cause": judged["cause"],
         "stdout": _trim(stdout),
         "stderr": _trim(stderr),
         "source_fingerprint": source_fp,
@@ -150,7 +217,7 @@ def load_recorded_results(root: str, task_id: str) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     if not os.path.isdir(directory):
         return out
-    source_fp = fingerprint_source_state(root)["fingerprint"]
+    source_fp = str(fingerprint_source_state(root)["fingerprint"])
     cfg_fp = config_fingerprint(root)
     for name in os.listdir(directory):
         if not name.endswith(".json"):
@@ -161,7 +228,7 @@ def load_recorded_results(root: str, task_id: str) -> dict[str, dict[str, Any]]:
         except (OSError, ValueError):
             continue
         if isinstance(record, dict) and record.get("check_id"):
-            out[str(record["check_id"])] = mark_stale_if_needed(record, str(source_fp), cfg_fp)
+            out[str(record["check_id"])] = mark_stale_if_needed(record, source_fp, cfg_fp)
     return out
 
 
@@ -183,7 +250,7 @@ def run_verification(
             "reason": str(e),
             "results": [],
         }
-    selected = check_ids if check_ids is not None else _required_checks(cfg, level, task_class)
+    selected = check_ids if check_ids is not None else required_checks_for(cfg, level=level, task_class=task_class)
     checks = cfg["checks"]
     unknown = [c for c in selected if c not in checks]
     if unknown:
@@ -193,11 +260,15 @@ def run_verification(
             "reason": f"unknown check identifiers: {', '.join(unknown)}",
             "results": [],
         }
-    source = fingerprint_source_state(root)
-    source_fp = str(source["fingerprint"])
+    try:
+        before = fingerprint_source_state(root)
+    except FingerprintError as e:
+        return {"ok": False, "classification": "BLOCKED", "reason": str(e), "results": []}
+    source_fp = str(before["fingerprint"])
     cfg_fp = config_fingerprint(root)
     lock = os.path.join(root, ".cursor", "harness", "verify.lock")
     results: list[dict[str, Any]] = []
+    generated = _generated_set(cfg)
     with exclusive_lock(lock):
         if not selected:
             return {
@@ -208,9 +279,26 @@ def run_verification(
                 "results": [],
             }
         for check_id in selected:
-            results.append(
-                run_check(root, task_id, check_id, checks[check_id], cfg, source_fp, cfg_fp)
-            )
+            rec = run_check(root, task_id, check_id, checks[check_id], cfg, source_fp, cfg_fp)
+            try:
+                after = fingerprint_source_state(root)
+            except FingerprintError as e:
+                rec["classification"] = "BLOCKED"
+                rec["cause"] = "FINGERPRINT_ERROR"
+                rec["diagnostic"] = str(e)
+                atomic_write_json(result_path(root, task_id, check_id), rec)
+                results.append(rec)
+                continue
+            mutated = _changed_relevant_paths(before, after, generated)
+            if mutated:
+                rec["classification"] = "MUTATED"
+                rec["cause"] = "UNEXPECTED_MUTATION"
+                rec["mutated_paths"] = mutated
+                rec["diagnostic"] = "verification changed relevant inputs: " + ", ".join(mutated)
+                atomic_write_json(result_path(root, task_id, check_id), rec)
+            results.append(rec)
+            before = after
+            source_fp = str(after["fingerprint"])
     blocking = [r for r in results if r["classification"] != "PASSED"]
     return {
         "ok": not blocking,
