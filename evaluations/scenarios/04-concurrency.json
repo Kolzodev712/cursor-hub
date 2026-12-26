@@ -1,0 +1,1 @@
+{"id": "04-concurrency", "objective": "Fix a lost-update race in the shared state manager without changing the public API.", "task_class": "concurrency", "authorize_writes": true, "success": "The race is closed and concurrency-relevant checks pass."}

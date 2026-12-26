@@ -1,0 +1,7 @@
+name: engineering-harness
+description: Delivery-profile harness — ambient policy, workflow discovery, verification runner hooks, and independent review.
+version: "0.8.0"
+skills:
+  - engineering-harness
+  - design-log-methodology
+hooks_merge: true

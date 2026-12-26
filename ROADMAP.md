@@ -6,8 +6,8 @@ This roadmap describes direction and contribution opportunities. It contains **n
 
 Implemented in the current release (see [CHANGELOG.md](CHANGELOG.md) and [CATALOG.md](CATALOG.md)):
 
-- Language packs for Rust, Python, JS/TS and Terraform (design-review, implementation, testing, bugfix, review; refactor for Rust, Python, JS/TS) plus shared `design-log`, `documentation` and `security` packs.
-- Installer and CLI (`cursor-hub install`) used from a Git checkout, with `--dry-run`, `--overwrite`, and protection for numbered design logs and bootstrapped doctrine files. No uninstall or rollback.
+- Language packs for Rust, Python, JS/TS and Terraform (design-review, implementation, testing, bugfix, review; refactor for Rust, Python, JS/TS) plus shared `design-log`, `engineering-harness`, `documentation` and `security` packs. Optional `learning` profile.
+- Installer and CLI (`cursor-hub install`) used from a Git checkout, with `--dry-run`, `--overwrite`, an installation manifest, and `cursor-hub uninstall` for unmodified hub-owned files. Numbered design logs and bootstrapped doctrine files stay protected.
 - Design-log numbering tool and workflow step validator.
 - Engineering-doctrine pack: layered, source-audited knowledge skill; guided repository setup (`cursor-hub doctrine setup|status|validate`); hook-based write gates with documented limits.
 - Fault-first pack: read-only failure analysis command, agent and skill.
@@ -33,7 +33,7 @@ High-scrutiny areas listed in [CONTRIBUTING.md](CONTRIBUTING.md) still need an i
 
 Work the maintainer intends to drive, because it touches core guarantees:
 
-- Installer behaviour and ownership rules, including whether a safe uninstall or rollback is feasible.
+- Installer behaviour and ownership rules. Uninstall currently removes only unmodified files recorded in the current manifest and does not fully roll back `hooks.json`.
 - Doctrine setup lifecycle, schema and hook behaviour.
 - Session isolation and fail-closed verification in hooks.
 - Orchestration contracts and lifecycle semantics.

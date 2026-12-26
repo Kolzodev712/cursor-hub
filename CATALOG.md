@@ -16,7 +16,7 @@ Packs live under `packs/cursor/`. Each has a `pack.yml` and optional `.cursor/ru
 
 There are **three ways** to use commands:
 
-1. **Main workflow** — Use design review, implement, and/or add tests in any order or on their own. Each pack numbers its own workflow steps (e.g. rust-design-review has wf-1, rust-implementation has wf-1, rust-testing has wf-1). The **design log is created or updated automatically** at the end of each workflow command. To create a log manually, use `/design-log__create`.
+1. **Main workflow** — Use design review, implement, and/or add tests in any order or on their own. Each pack numbers its own workflow steps (e.g. rust-design-review has wf-1, rust-implementation has wf-1, rust-testing has wf-1). Workflow commands record a design-log step when the change is significant. Routine work can use a completion record instead. To create a log manually, use `/design-log__create`. Default delivery installs also include the engineering harness; natural language is enough for ordinary tasks.
 2. **Other structured flows** — **Bugfix** (investigation → proposed solution → resolution) and **Refactor** (assessment → execute → verify improvement, for Rust / Python / JS/TS) are linear multi-step flows; see below.
 3. **Standalone commands** — Use when you have a specific need (strict gates, small safe refactor, PR review, decision summary); not part of a numbered workflow.
 
@@ -24,13 +24,31 @@ There are **three ways** to use commands:
 
 ## _shared (foundation)
 
-**Purpose:** Design-log methodology: design first, log decisions, append results. Always included when installing any other pack.
+**Purpose:** Concise design-record policy. Always included when installing any other pack.
 
 **Contents:**
 
-- **Rules:** `design-log.mdc` — when to log and the slim log templates (Decision/feature vs Bugfix), deterministic creation via `.cursor/tools/new_design_log.py --slug <name>` (use `--kind bugfix` for bugfix logs); logs live in `.cursor/design-log/`. `present-before-writing.mdc` — for new rules, commands, or design-log sections beyond the template: present full draft and wait for explicit approval before writing files (applies when working on the hub or generating hub artifacts).
+- **Rules:** `design-log.mdc` — routine work uses a completion record; significant decisions use `.cursor/design-log/`. Templates live in the `design-log-methodology` skill.
 
 **No commands or agents.** Other packs add those.
+
+---
+
+## engineering-harness (included in `--lang` bundles)
+
+**Purpose:** Delivery-profile ambient policy, workflow discovery skill, verification/task CLI integration, independent reviewer, and stop-hook continuation.
+
+**Install:** included in `cursor-hub install --lang <language> all <target>`; or `cursor-hub install engineering-harness <target>`.
+
+**Contents:** `harness-ambient.mdc`, `/engineering-harness__task-start`, `/engineering-harness__evaluate`, `independent-reviewer` agent, skills `engineering-harness` and `design-log-methodology`, stop hook. See [docs/harness.md](docs/harness.md).
+
+---
+
+## learning (optional)
+
+**Purpose:** Senior Teacher questions-first profile. Not installed by default.
+
+**Install:** `cursor-hub install learning <target>` then `cursor-hub profile learning <target>`.
 
 ---
 
@@ -68,13 +86,13 @@ See [docs/fault-first.md](docs/fault-first.md).
 
 ## Main workflow (use in any order or on their own)
 
-Each pack has its own workflow step numbering. Use design review, implement, and/or add tests as needed — you are not forced to run all of them. **The design log is created or updated automatically** at the end of each command.
+Each pack has its own workflow step numbering. Use design review, implement, and/or add tests as needed — you are not forced to run all of them. Significant workflow steps record a design log; routine work can keep a completion record.
 
 | Pack | Command | Description |
 |------|---------|-------------|
-| **rust-design-review** | `/rust-design-review__wf-1-design-review` | Strict design review: critical questions, alternatives, recommended option, risks, verification. Design log created or updated automatically. |
-| **rust-implementation** | `/rust-implementation__wf-1-implement-module` | Implement from the design log; cite log; stepwise phases; verification loop; **Implementation results** appended automatically. |
-| **rust-testing** | `/rust-testing__wf-1-add-tests-only` | Add or extend tests only; no prod code changes; justify coverage. **Verification** updated in the design log automatically. |
+| **rust-design-review** | `/rust-design-review__wf-1-design-review` | Strict design review: critical questions, alternatives, recommended option, risks, verification. Record a design log for significant decisions. |
+| **rust-implementation** | `/rust-implementation__wf-1-implement-module` | Implement from the design log when one exists; cite log; stepwise phases; verification loop; **Implementation results** appended when a log is in use. |
+| **rust-testing** | `/rust-testing__wf-1-add-tests-only` | Add or extend tests only; no prod code changes; justify coverage. **Verification** updated in the design log when a log is in use. |
 
 **Design log (manual):** To create a new log without running a workflow step, use `/design-log__create`. To record a step manually, use `/design-log__record-step`.
 
@@ -167,7 +185,7 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 ### design-log
 
-**Purpose:** Create and update design logs. Main workflow (wf-1 per design-review/implementation/testing), bugfix wf-1–wf-3, and **refactor** wf‑1–wf‑3 (**rust-refactor**, **python-refactor**, **js-ts-refactor**) record automatically where applicable; this pack provides manual commands and the recording rule reference.
+**Purpose:** Create and update design logs. Main workflow (wf-1 per design-review/implementation/testing), bugfix wf-1–wf-3, and **refactor** wf‑1–wf‑3 (**rust-refactor**, **python-refactor**, **js-ts-refactor**) record where a log is in use; this pack provides manual commands and the recording rule reference.
 
 **Rules:** `design-log-record.mdc` — how to create/append after each workflow step.
 
@@ -179,14 +197,14 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 ### rust-design-review
 
-**Purpose:** Question-first design, design review bar, design log creation, decision summaries.
+**Purpose:** Design review bar, ADR creation, decision summaries.
 
-**Rules:** `senior-teacher.mdc`, `rust-design-review.mdc`.
+**Rules:** `rust-design-review.mdc`.
 
 **Commands (structured):** wf-1-design-review (step 1).  
 **Commands (standalone):** gate-design, standalone-decision-summary.
 
-**Agents:** `design-critic.md`.
+**Agents:** `rust-design-critic.md`.
 
 ### rust-implementation
 
@@ -201,14 +219,14 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 ### rust-testing
 
-**Purpose:** TDR, deterministic tests, fixtures.
+**Purpose:** Regression tests first, deterministic tests, fixtures.
 
 **Rules:** `rust-testing.mdc`.
 
 **Commands (structured):** wf-1-add-tests-only (step 1).  
 **Commands (standalone):** gate-test.
 
-**Agents:** `test-author.md`.
+**Agents:** `rust-test-author.md`.
 
 ### rust-review
 
@@ -218,7 +236,7 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 **Commands (standalone):** standalone-pr-review, standalone-risky-changes-scan.
 
-**Agents:** `reviewer.md`.
+**Agents:** `rust-reviewer.md`.
 
 ### rust-bugfix
 
@@ -239,7 +257,7 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 **Commands (workflow):** wf-1-assess-fit-and-alternatives, wf-2-execute-refactor, wf-3-verify-improvement.
 
-**Agents:** `refactor-suitability-analyst.md`, `refactor-engineer.md`, `refactor-outcome-verifier.md`.
+**Agents:** `rust-refactor-suitability-analyst.md`, `rust-refactor-engineer.md`, `rust-refactor-outcome-verifier.md`.
 
 ### python-refactor
 
@@ -249,7 +267,7 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 **Commands (workflow):** wf-1-assess-fit-and-alternatives, wf-2-execute-refactor, wf-3-verify-improvement.
 
-**Agents:** `refactor-suitability-analyst.md`, `refactor-engineer.md`, `refactor-outcome-verifier.md`.
+**Agents:** `python-refactor-suitability-analyst.md`, `python-refactor-engineer.md`, `python-refactor-outcome-verifier.md`.
 
 ### js-ts-refactor
 
@@ -259,7 +277,7 @@ You drive the inputs; the model refuses to propose solutions or write code until
 
 **Commands (workflow):** wf-1-assess-fit-and-alternatives, wf-2-execute-refactor, wf-3-verify-improvement.
 
-**Agents:** `refactor-suitability-analyst.md`, `refactor-engineer.md`, `refactor-outcome-verifier.md`.
+**Agents:** `js-ts-refactor-suitability-analyst.md`, `js-ts-refactor-engineer.md`, `js-ts-refactor-outcome-verifier.md`.
 
 ### documentation
 
@@ -295,9 +313,9 @@ The same workflow structure (design-review → implementation → testing, plus 
 
 | Language   | Packs (use with `--lang python` / `--lang js-ts` / `--lang terraform`) |
 |-----------|-----------------------------------------------------------------------|
-| **Python**   | design-log, python-design-review, python-implementation, python-testing, python-bugfix, python-review, python-refactor, documentation, security |
-| **JS/TS**    | design-log, js-ts-design-review, js-ts-implementation, js-ts-testing, js-ts-bugfix, js-ts-review, js-ts-refactor, documentation, security |
-| **Terraform**| design-log, terraform-design-review, terraform-implementation, terraform-testing, terraform-bugfix, terraform-review, documentation, security |
+| **Python**   | design-log, engineering-harness, python-design-review, python-implementation, python-testing, python-bugfix, python-review, python-refactor, documentation, security |
+| **JS/TS**    | design-log, engineering-harness, js-ts-design-review, js-ts-implementation, js-ts-testing, js-ts-bugfix, js-ts-review, js-ts-refactor, documentation, security |
+| **Terraform**| design-log, engineering-harness, terraform-design-review, terraform-implementation, terraform-testing, terraform-bugfix, terraform-review, documentation, security |
 
 **Workflow commands** (same pattern as Rust; substitute the pack prefix):
 
@@ -321,6 +339,8 @@ cursor-hub install <pack> [pack ...] [target_dir]
 cursor-hub install --lang rust all /path/to/project
 cursor-hub install --lang python all .
 ```
+
+`cursor-hub install all` without `--lang` still installs the Rust language bundle. Prefer `--lang <language> all`.
 
 **Script:** From the cursor-hub repo root:
 

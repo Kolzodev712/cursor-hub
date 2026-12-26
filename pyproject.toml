@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cursor-hub"
-version = "0.7.0"
-description = "Modular AI engineering toolkit for Cursor: reusable workflows, agent skills, project governance, verification gates and offline system orchestration."
+version = "0.8.0"
+description = "Modular AI engineering toolkit for Cursor: reusable workflows, agent skills, project governance, verification gates, and a bounded engineering harness."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

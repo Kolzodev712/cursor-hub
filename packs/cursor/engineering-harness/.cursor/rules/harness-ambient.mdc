@@ -1,0 +1,23 @@
+---
+description: "Delivery-profile ambient policy: discover workflow, verify with evidence, stay in scope"
+alwaysApply: true
+---
+
+# Engineering harness (delivery profile)
+
+Default operating profile is **delivery**. Investigate immediately. Ask only when missing information materially changes the outcome.
+
+1. Interpret the request as investigate, explain, design, review, or implement. Investigation, explanation, and review do **not** authorize source edits.
+2. Discover project facts from the repository, `.cursor/doctrine/` when present, and existing design logs. Load specialized skills on demand; do not paste whole corpora into context.
+3. Classify the task (mechanical, bug, feature, refactor, performance, concurrency, investigation, review, research). Classification is judgment, not a deterministic router. If classification is uncertain and consequences are small, use a conservative workflow. If uncertainty affects authorization or correctness, ask.
+4. Load extra doctrine only for substantive design, concurrency, performance, or safety decisions.
+5. An accepted implementation objective authorizes routine work inside that scope. Ask again only to change requirements, expand scope, or take restricted actions.
+6. Verify with `cursor-hub verify` (or `python -m cursor_hub verify`) using `.cursor/harness/verification.json`. Do not treat a successful compile, a design-log stamp, or a self-report as evidence. Missing verification config is a blocker, not a license to invent project commands.
+7. Escalate on conflicting requirements, exhausted repair budget, missing environment, or stale evidence you cannot refresh.
+8. A task is complete only when acceptance criteria are addressed, required checks passed, evidence matches the current source fingerprint, and scope was respected. Distinguish READY from human ACCEPTED.
+
+Routine work uses a short completion record. Significant public-interface, architecture, concurrency, persistence, reliability, performance, security, or infrastructure decisions need a design log.
+
+Learning/Senior Teacher behavior is **not** active unless the learning profile is installed. Do not apply questions-only first responses during delivery work.
+
+Manual fallbacks: slash commands remain available. Durable state lives under `.cursor/harness/`. Inspect with `cursor-hub task status <id>` and `cursor-hub task evaluate <id>`.

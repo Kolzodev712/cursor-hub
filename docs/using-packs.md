@@ -1,10 +1,12 @@
 # Using the packs day to day
 
-After you run `cursor-hub install all ../my-project` or `cursor-hub install --lang python all .` (or `python tools/install.py ...` from the hub repo), your project has `.cursor/rules/`, `.cursor/commands/`, `.cursor/agents/`, `.cursor/design-log/`, and `.cursor/tools/`. **Re-running install updates rules/commands/agents plus hub tooling only — numbered logs (`NNN-*.md`) are never overwritten.** (`--overwrite` affects overlapping hub-managed files there; `--refresh-design-log-readme` updates `README.md` only.) Commands are used in one of several ways: **main workflow** (design, implement, test — use in any order or on their own), **structured flows** such as bugfix or **refactor** (Rust / Python / JS/TS), or **standalone** commands for a targeted task.
+After you run `cursor-hub install --lang python all .` (or `python tools/install.py --lang python all .` from the hub repo), your project has `.cursor/rules/`, `.cursor/commands/`, `.cursor/agents/`, `.cursor/design-log/`, `.cursor/skills/`, `.cursor/tools/`, and a harness stop hook. **Re-running install skips existing rule/command/agent/skill files unless you pass `--overwrite`.** Numbered logs (`NNN-*.md`) are never overwritten. `--refresh-design-log-readme` updates `README.md` only. Day-to-day delivery work can start from a natural-language objective. Slash commands remain available for a **main workflow** (design, implement, test — use in any order or on their own), **structured flows** such as bugfix or **refactor** (Rust / Python / JS/TS), or **standalone** commands for a targeted task.
 
 The same workflow structure is available for **Rust**, **Python**, **JS/TS**, and **Terraform**. Substitute the pack prefix: `rust-`, `python-`, `js-ts-`, or `terraform-` (e.g. `/python-design-review__wf-1-design-review`). See [CATALOG.md](../CATALOG.md) for the full list and language-pack table.
 
-**Skills:** Packs list dependencies in `pack.yml` (`skills:`); the installer copies them into **`.cursor/skills/`** (e.g. **`rust-implementation`** → `rust-best-practices`, **`engineering-doctrine`** → `engineering-doctrine`, **`fault-first`** → `fault-first`). **`rust-best-practices-skill.mdc`** (from rust packs) points agents at **`.cursor/skills/rust-best-practices/SKILL.md`** when present. Manual copy/symlink still works — see [skills/README.md](../skills/README.md).
+**Skills:** Packs list dependencies in `pack.yml` (`skills:`); the installer copies them into **`.cursor/skills/`** (e.g. **`engineering-harness`** → `engineering-harness` and `design-log-methodology`, **`rust-implementation`** → `rust-best-practices`, **`engineering-doctrine`** → `engineering-doctrine`, **`fault-first`** → `fault-first`). **`rust-best-practices-skill.mdc`** (from rust packs) points agents at **`.cursor/skills/rust-best-practices/SKILL.md`** when present. Manual copy/symlink still works — see [skills/README.md](../skills/README.md).
+
+**Default harness:** language bundles include **`engineering-harness`**. Delivery is the default profile. See [harness.md](harness.md). **Learning** is optional: `cursor-hub install learning <target>`.
 
 **Optional ambient / analysis packs (not in `--lang` bundles):** **`engineering-doctrine`** — project `.cursor/doctrine/`, hooks, setup wizard ([engineering-doctrine.md](engineering-doctrine.md)). **`fault-first`** — read-only `/fault-first__analyze` ([fault-first.md](fault-first.md)).
 
@@ -14,11 +16,11 @@ The same workflow structure is available for **Rust**, **Python**, **JS/TS**, an
 
 | Piece | What it does | How you "use" it |
 |-------|----------------|------------------|
-| **Rules** (`.mdc`) | Set guardrails and defaults (design log, question-first, Rust style, etc.). | **Automatic.** Cursor includes them in context. You don't pick them; they're always on (or apply when you have certain files open). |
+| **Rules** (`.mdc`) | Set guardrails and defaults (design records, delivery profile, language style). | **Automatic.** Cursor includes them in context when always-on, or when matching files are open. |
 | **Commands** (slash `/`) | Define a concrete workflow for one task (e.g. "do a design review", "create design log", "implement from log"). | **You choose.** Type `/` in chat and pick the command. Commands are namespaced: e.g. `/rust-design-review__wf-1-design-review`. |
-| **Agents** (`.md` in `agents/`) | Describe a **persona** (design critic, implementer, reviewer, test author). | **Indirect.** You get that behavior by running the **matching command**. Commands are written so that running them *is* using that agent. |
+| **Agents** (`.md` in `agents/`) | Native subagent roles with unique filenames (`rust-reviewer.md`, `independent-reviewer.md`, …). | **By name or flow.** Cursor can delegate to them as subagents. Commands also inline the matching role when you run a slash workflow. |
 
-So you don't "manage" rules and agents by hand. You **choose the right command** for the task; the command plus the rules give you the right behavior.
+Rules stay in the environment. Use a natural-language objective for ordinary delivery work, or a command when you want a deliberate audit.
 
 ---
 
@@ -26,17 +28,17 @@ So you don't "manage" rules and agents by hand. You **choose the right command**
 
 ### 1. Main workflow (use in any order or on their own)
 
-Each pack has its own step numbering. Use design review, implement, and/or add tests as needed — you are not forced to run all of them. **The design log is created or updated automatically** at the end of each command.
+Each pack has its own step numbering. Use design review, implement, and/or add tests as needed — you are not forced to run all of them. Significant workflow steps record a design log; routine work can keep a completion record.
 
 | Pack | Command | When to use it |
 |------|---------|----------------|
-| **rust-design-review** (or **python-** / **js-ts-** / **terraform-design-review**) | `/<lang>-design-review__wf-1-design-review` | Get critical questions, alternatives, recommended option, risks, verification. Design log is created/updated automatically at the end. |
-| **rust-implementation** (or python-/js-ts-/terraform-implementation) | `/<lang>-implementation__wf-1-implement-module` | Implement from the design log; stepwise; verification loop; **Implementation results** appended automatically. |
-| **rust-testing** (or python-/js-ts-/terraform-testing) | `/<lang>-testing__wf-1-add-tests-only` | Add tests for new behavior. **Verification** updated in the design log automatically. |
+| **rust-design-review** (or **python-** / **js-ts-** / **terraform-design-review**) | `/<lang>-design-review__wf-1-design-review` | Get critical questions, alternatives, recommended option, risks, verification. Record a design log for significant decisions. |
+| **rust-implementation** (or python-/js-ts-/terraform-implementation) | `/<lang>-implementation__wf-1-implement-module` | Implement from the design log when one exists; stepwise; verification loop; **Implementation results** appended when a log is in use. |
+| **rust-testing** (or python-/js-ts-/terraform-testing) | `/<lang>-testing__wf-1-add-tests-only` | Add tests for new behavior. Update **Verification** in the design log when a log is in use. |
 
 **Manual design log:** To create a new log without running a workflow step, use `/design-log__create`. To record a step manually, use `/design-log__record-step`.
 
-The design log is the spine: each workflow command records into it automatically. You can run design, implement, or test on their own — no need to run all of them.
+When a design log exists, workflow commands record into it. You can run design, implement, or test on their own — no need to run all of them.
 
 **Separate linear workflows:** Non-trivial **bugs** → `/<lang>-bugfix__wf-1-investigation` … wf-3. **Refactor** (**rust-** / **python-** / **js-ts-**) → `/<stack>-refactor__wf-1-assess-fit-and-alternatives` … wf-3 (see [CATALOG.md](../CATALOG.md)).
 
@@ -77,7 +79,7 @@ Use `<lang>-` where `<lang>` is `rust`, `python`, `js-ts`, or `terraform` (depen
 
 | You want to… | Use this command |
 |--------------|------------------|
-| **Main flow** | Design: `/<lang>-design-review__wf-1-design-review` → Implement: `/<lang>-implementation__wf-1-implement-module` → Test: `/<lang>-testing__wf-1-add-tests-only`. Use in any order or on their own. Design log updated automatically after each. Manual log: `/design-log__create`. |
+| **Main flow** | Design: `/<lang>-design-review__wf-1-design-review` → Implement: `/<lang>-implementation__wf-1-implement-module` → Test: `/<lang>-testing__wf-1-add-tests-only`. Use in any order or on their own. Record a design log when the decision is significant. Manual log: `/design-log__create`. |
 | **Bugfix (separate)** | Small bug: `/<lang>-bugfix__standalone-fix-small-bug`. Non-trivial: wf-1-investigation → wf-2-proposed-solution → wf-3-resolution (`/<lang>-bugfix__wf-1-investigation`, etc.). |
 | **Refactor (Rust / Python / JS/TS installs)** | Assess → execute → verify: `/rust-refactor__wf-1-assess-fit-and-alternatives` … wf-3, or **`/python-refactor__…`**, **`/js-ts-refactor__…`** (same step names). |
 | **Standalone — gate** | `/<lang>-design-review__gate-design`, `/<lang>-implementation__gate-impl`, `/<lang>-testing__gate-test` |
@@ -87,9 +89,10 @@ Use `<lang>-` where `<lang>` is `rust`, `python`, `js-ts`, or `terraform` (depen
 
 ## Rules in the background
 
-- **design-log** (shared): "Design first, log decisions, use `.cursor/tools/new_design_log.py` for new logs, when to log" — applies to the whole chat when relevant.
+- **design-log** (shared): when a completion record is enough versus when a numbered design log is required.
+- **harness-ambient** (engineering-harness): delivery profile; investigate, classify, verify with `cursor-hub verify`.
 - **\<lang>-bugfix** (e.g. rust-bugfix, python-bugfix): When to use standalone fix vs 3-step workflow (only when that pack is installed).
-- **senior-teacher**: On "how would you approach…?" type questions, first reply is questions only (unless you say "just do it" / "draft now").
+- **senior-teacher**: only if the optional `learning` pack is installed. On "how would you approach…?" type questions, first reply is questions only (unless you say "just do it" / "draft now").
 - **\<lang>-design-review**, **\<lang>-core** (or -implementation rules), **\<lang>-testing**, **\<lang>-review**: Language-specific standards and checklists; some always-on, some when relevant files are in context (e.g. `.rs`, `.py`, `.ts`, `.tf`).
 
 You don't turn these on/off per task. They're part of the environment. Use the **command** for the task.
@@ -102,7 +105,7 @@ You don't turn these on/off per task. They're part of the environment. Use the *
 - **Standalone gates:** gate-design, gate-impl, gate-test → same agents with strict refusal until you provide inputs.
 - **Standalone other:** standalone-refactor-safe → \<lang>-implementer; standalone-pr-review, standalone-risky-changes-scan → **reviewer**; standalone-decision-summary → design critic; documentation commands → **documentation**.
 
-Use the command for the task; the agent is built into that command.
+Slash commands still inline the matching role. You can also invoke the uniquely named agent files directly.
 
 ---
 
@@ -110,9 +113,9 @@ Use the command for the task; the agent is built into that command.
 
 Replace `<lang>` with `rust`, `python`, `js-ts`, or `terraform` depending on your project.
 
-1. **Design:** Run `/<lang>-design-review__wf-1-design-review` and describe the problem; get questions, alternatives, recommendation. The design log is created or updated automatically at the end.
-2. **Implement:** Run `/<lang>-implementation__wf-1-implement-module` and point to the design log; it implements stepwise and runs verification. **Implementation results** are appended automatically.
-3. **Test:** Run `/<lang>-testing__wf-1-add-tests-only` for coverage. **Verification** is updated in the design log automatically.
+1. **Design:** Run `/<lang>-design-review__wf-1-design-review` and describe the problem; get questions, alternatives, recommendation. Record a design log when the decision is significant.
+2. **Implement:** Run `/<lang>-implementation__wf-1-implement-module` and point to the design log; it implements stepwise and runs verification. **Implementation results** are appended when a log is in use.
+3. **Test:** Run `/<lang>-testing__wf-1-add-tests-only` for coverage. **Verification** is updated in the design log when a log is in use.
 4. **Bugfix (separate flow):** For a small bug use `/<lang>-bugfix__standalone-fix-small-bug`. For a non-trivial bug use the 3-step workflow: `/<lang>-bugfix__wf-1-investigation` → `/<lang>-bugfix__wf-2-proposed-solution` → `/<lang>-bugfix__wf-3-resolution` (each step records in the design log).
 5. **Review (optional):** Run `/<lang>-review__standalone-pr-review` or `/<lang>-review__standalone-risky-changes-scan` on the changes.
 

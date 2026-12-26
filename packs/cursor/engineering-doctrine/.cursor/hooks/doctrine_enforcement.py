@@ -13,13 +13,22 @@ import json
 import os
 import re
 import sys
+import tempfile
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
 
 
 DOCTRINE_DIR = os.path.join(".cursor", "doctrine")
 COMPONENTS_FILE = os.path.join(DOCTRINE_DIR, "components.json")
 STATE_FILE = os.path.join(".cursor", "hooks", ".doctrine-gate-state.json")
+STATE_LOCK_FILE = os.path.join(".cursor", "hooks", ".doctrine-gate-state.lock")
 STATE_VERSION = 3
 
 MANDATORY_CREDITS = frozenset({"full_text", "hook_supplied"})
@@ -37,6 +46,25 @@ INVALID_CONFIG_AGENT_MSG = (
 INVALID_CONFIG_USER_MSG = (
     "Engineering-doctrine gate: components.json exists but is invalid — substantive file writes are blocked."
 )
+MALFORMED_AGENT_MSG = (
+    "Doctrine gate received malformed or incomplete hook input and refused to grant permission."
+)
+MALFORMED_USER_MSG = "Doctrine gate: malformed hook input; write blocked."
+ROOT_AGENT_MSG = (
+    "Doctrine gate could not determine the project root safely; write blocked."
+)
+ROOT_USER_MSG = "Doctrine gate: project root could not be resolved."
+
+_LOCK_TIMEOUT_SEC = 5.0
+_JSON_TEXT_KEYS = ("content", "text", "stdout", "output", "result")
+
+
+def _deny(agent: str, user: str) -> dict[str, Any]:
+    return {"permission": "deny", "agent_message": agent, "user_message": user}
+
+
+def _allow() -> dict[str, Any]:
+    return {"permission": "allow"}
 
 
 def norm_rel_path(path: str, workspace_root: str | None) -> str:
@@ -54,12 +82,16 @@ def norm_rel_path(path: str, workspace_root: str | None) -> str:
         if rel == ".":
             return ""
         return rel.replace("\\", "/")
-    return path.replace("\\", "/").lstrip("./")
+    return path.replace("\\", "/")
 
 
 def path_matches_glob(rel_path: str, pattern: str) -> bool:
-    rel_path = rel_path.replace("\\", "/").lstrip("./")
-    pattern = pattern.replace("\\", "/").lstrip("./")
+    rel_path = rel_path.replace("\\", "/")
+    if rel_path.startswith("./"):
+        rel_path = rel_path[2:]
+    pattern = pattern.replace("\\", "/")
+    if pattern.startswith("./"):
+        pattern = pattern[2:]
     if fnmatch.fnmatch(rel_path, pattern):
         return True
     if "**" not in pattern:
@@ -160,6 +192,60 @@ def session_key_from_payload(payload: dict[str, Any], project_root: str) -> str:
     return _ephemeral_session_key(project_root)
 
 
+def _lock_exclusive(fh: Any) -> None:
+    if fcntl is not None:
+        deadline = time.time() + _LOCK_TIMEOUT_SEC
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.time() >= deadline:
+                    raise TimeoutError("timed out acquiring doctrine gate state lock")
+                time.sleep(0.01)
+        return
+    # Best-effort exclusive create loop when fcntl is unavailable.
+    lock_path = fh.name + ".excl"
+    deadline = time.time() + _LOCK_TIMEOUT_SEC
+    while True:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            fh._excl_lock_path = lock_path  # type: ignore[attr-defined]
+            return
+        except FileExistsError:
+            if time.time() >= deadline:
+                raise TimeoutError("timed out acquiring doctrine gate state lock")
+            time.sleep(0.01)
+
+
+def _unlock_exclusive(fh: Any) -> None:
+    if fcntl is not None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        return
+    lock_path = getattr(fh, "_excl_lock_path", None)
+    if lock_path:
+        try:
+            os.unlink(lock_path)
+        except OSError:
+            pass
+
+
+@contextmanager
+def locked_state(project_root: str) -> Iterator[dict[str, Any]]:
+    """Load, yield, and atomically persist gate state under an exclusive lock."""
+    lock_path = os.path.join(project_root, STATE_LOCK_FILE)
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        _lock_exclusive(lock_fh)
+        try:
+            state = load_state(project_root)
+            yield state
+            save_state(project_root, state)
+        finally:
+            _unlock_exclusive(lock_fh)
+
+
 def load_state(project_root: str) -> dict[str, Any]:
     path = os.path.join(project_root, STATE_FILE)
     if not os.path.isfile(path):
@@ -179,10 +265,22 @@ def load_state(project_root: str) -> dict[str, Any]:
 def save_state(project_root: str, state: dict[str, Any]) -> None:
     state["version"] = STATE_VERSION
     path = os.path.join(project_root, STATE_FILE)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2)
-        f.write("\n")
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".doctrine-gate-state.", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def _canonical_path(rel_path: str) -> str:
@@ -271,17 +369,72 @@ def has_read(state: dict[str, Any], session: str, rel_path: str, project_root: s
     return _mandatory_context_satisfied(entry, project_root, key)
 
 
-def workspace_root_from_payload(payload: dict[str, Any]) -> str | None:
-    for key in ("workspace_root", "workspaceRoot", "project_root", "projectRoot", "cwd"):
-        val = payload.get(key)
-        if val and isinstance(val, str):
-            return val
-    roots = payload.get("workspace_roots") or payload.get("workspaceRoots")
-    if isinstance(roots, list) and roots:
-        first = roots[0]
-        if isinstance(first, str):
-            return first
+def _looks_like_project_root(path: str) -> bool:
+    if not path or not os.path.isdir(path):
+        return False
+    markers = (
+        os.path.join(path, ".cursor"),
+        os.path.join(path, ".git"),
+        os.path.join(path, "hooks.json"),
+    )
+    return any(os.path.exists(m) for m in markers)
+
+
+def _walk_up_project_root(start: str) -> str | None:
+    current = os.path.abspath(start)
+    if os.path.isfile(current):
+        current = os.path.dirname(current)
+    seen: set[str] = set()
+    while current and current not in seen:
+        seen.add(current)
+        if _looks_like_project_root(current):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
     return None
+
+
+def _payload_workspace_candidates(payload: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    roots = payload.get("workspace_roots") or payload.get("workspaceRoots")
+    if isinstance(roots, list):
+        for item in roots:
+            if isinstance(item, str) and item.strip():
+                out.append(item.strip())
+    for key in ("workspace_root", "workspaceRoot", "project_root", "projectRoot"):
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            out.append(val.strip())
+    return out
+
+
+def resolve_project_root(payload: dict[str, Any], cwd: str | None = None) -> str | None:
+    """Resolve the repository/workspace root without treating nested cwd as the project."""
+    cwd = os.path.abspath(cwd or os.getcwd())
+    candidates = _payload_workspace_candidates(payload)
+    resolved: list[str] = []
+    for raw in candidates:
+        abs_path = os.path.abspath(raw)
+        walked = _walk_up_project_root(abs_path) or (abs_path if os.path.isdir(abs_path) else None)
+        if walked and walked not in resolved:
+            resolved.append(walked)
+    if resolved:
+        # Prefer a candidate that actually contains Cursor project files.
+        for path in resolved:
+            if os.path.isdir(os.path.join(path, ".cursor")):
+                return path
+        return resolved[0]
+    payload_cwd = payload.get("cwd")
+    start = payload_cwd if isinstance(payload_cwd, str) and payload_cwd.strip() else cwd
+    return _walk_up_project_root(start)
+
+
+def workspace_root_from_payload(payload: dict[str, Any]) -> str | None:
+    """Backward-compatible helper: first documented workspace candidate, else None."""
+    resolved = resolve_project_root(payload)
+    return resolved
 
 
 def tool_name_from_payload(payload: dict[str, Any]) -> str:
@@ -292,11 +445,26 @@ def tool_name_from_payload(payload: dict[str, Any]) -> str:
     return ""
 
 
+def _maybe_parse_json(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return value
+    if text[0] not in "{[\"'":
+        return value
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return value
+
+
 def tool_input_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
     for key in ("tool_input", "toolInput", "input", "arguments"):
         val = payload.get(key)
-        if isinstance(val, dict):
-            return val
+        parsed = _maybe_parse_json(val)
+        if isinstance(parsed, dict):
+            return parsed
     return {}
 
 
@@ -338,25 +506,60 @@ def extract_write_paths(tool: str, tool_input: dict[str, Any]) -> tuple[list[str
     return [], f"Unsupported mutation tool for path extraction: {tool}"
 
 
+def _extract_text_from_obj(val: Any, depth: int = 0) -> str | None:
+    if depth > 4 or val is None:
+        return None
+    if isinstance(val, str):
+        parsed = _maybe_parse_json(val)
+        if parsed is not val:
+            return _extract_text_from_obj(parsed, depth + 1)
+        return val if val.strip() else None
+    if isinstance(val, dict):
+        if val.get("isError") or val.get("is_error") or val.get("error"):
+            return None
+        for inner in _JSON_TEXT_KEYS:
+            if inner in val:
+                extracted = _extract_text_from_obj(val.get(inner), depth + 1)
+                if extracted:
+                    return extracted
+        return None
+    if isinstance(val, list):
+        parts = [_extract_text_from_obj(item, depth + 1) for item in val]
+        joined = "".join(p for p in parts if p)
+        return joined or None
+    return None
+
+
 def read_result_text_from_payload(payload: dict[str, Any]) -> str | None:
+    """Normalize Read tool output. Unknown/ambiguous envelopes return None (no full-read credit)."""
+    if payload.get("is_error") or payload.get("tool_error") or payload.get("failure_type"):
+        return None
     for key in ("tool_output", "toolOutput", "output", "result"):
-        val = payload.get(key)
-        if isinstance(val, dict):
-            for inner in ("content", "text", "stdout", "output"):
-                t = val.get(inner)
-                if isinstance(t, str) and t.strip():
-                    return t
-        elif isinstance(val, str) and val.strip():
-            return val
+        if key not in payload:
+            continue
+        extracted = _extract_text_from_obj(payload.get(key))
+        if extracted is not None:
+            return extracted
+        # Present but unrecognized: do not fall through to treat the raw envelope as file text.
+        raw = payload.get(key)
+        if isinstance(raw, (dict, list)):
+            return None
+        if isinstance(raw, str) and raw.strip()[:1] in "{[":
+            parsed = _maybe_parse_json(raw)
+            if parsed is not raw and not isinstance(parsed, str):
+                return None
     return None
 
 
 def _path_escape_blocked(project_root: str, rel: str) -> bool:
     root = os.path.abspath(project_root)
-    rel = rel.replace("\\", "/").lstrip("./")
-    if rel.startswith("../") or "/../" in f"/{rel}/":
+    rel_norm = rel.replace("\\", "/")
+    if rel_norm.startswith("../") or "/../" in f"/{rel_norm}/" or rel_norm == "..":
         return True
-    abs_path = os.path.normpath(os.path.join(root, rel))
+    if os.path.isabs(rel):
+        abs_path = os.path.normpath(rel)
+    else:
+        abs_path = os.path.normpath(os.path.join(root, rel_norm))
     try:
         common = os.path.commonpath([root, abs_path])
     except ValueError:
@@ -365,13 +568,15 @@ def _path_escape_blocked(project_root: str, rel: str) -> bool:
 
 
 def handle_pre_compact(payload: dict[str, Any], project_root: str) -> dict[str, Any]:
-    state = load_state(project_root)
-    session = session_key_from_payload(payload, project_root)
-    sessions = state.get("sessions", {})
-    if session in sessions:
-        sessions[session]["reads"] = {}
-        save_state(project_root, state)
-    return {"permission": "allow"}
+    try:
+        with locked_state(project_root) as state:
+            session = session_key_from_payload(payload, project_root)
+            sessions = state.setdefault("sessions", {})
+            if session in sessions:
+                sessions[session]["reads"] = {}
+    except TimeoutError:
+        return _allow()
+    return _allow()
 
 
 def missing_requirements(
@@ -401,26 +606,29 @@ def deny_invalid_config(cfg_err: str) -> dict[str, Any]:
     }
 
 
-def handle_track_read(payload: dict[str, Any], project_root: str) -> dict[str, Any]:
-    tool = tool_name_from_payload(payload)
-    if tool not in READ_TOOLS:
-        return {"permission": "allow"}
-    tool_input = tool_input_from_payload(payload)
-    fpath = file_path_from_tool_input(tool_input)
-    if not fpath:
-        return {"permission": "allow"}
-    ws = workspace_root_from_payload(payload) or project_root
-    rel = norm_rel_path(fpath, ws)
-    if not (
+def _is_tracked_read_path(rel: str) -> bool:
+    return (
         rel.startswith(".cursor/doctrine/")
         or rel.startswith("cursor/doctrine/")
         or rel.startswith(".cursor/skills/")
         or rel.startswith("cursor/skills/")
         or rel in (COMPONENTS_FILE, COMPONENTS_FILE.lstrip("./"))
-    ):
-        return {"permission": "allow"}
-    state = load_state(project_root)
-    session = session_key_from_payload(payload, project_root)
+    )
+
+
+def handle_track_read(payload: dict[str, Any], project_root: str) -> dict[str, Any]:
+    tool = tool_name_from_payload(payload)
+    if tool and tool not in READ_TOOLS:
+        return _allow()
+    if not tool:
+        return _allow()
+    tool_input = tool_input_from_payload(payload)
+    fpath = file_path_from_tool_input(tool_input)
+    if not fpath:
+        return _allow()
+    rel = norm_rel_path(fpath, project_root)
+    if not _is_tracked_read_path(rel):
+        return _allow()
     body = read_result_text_from_payload(payload)
     file_fp = file_fingerprint(project_root, rel)
     content_hash = hashlib.sha256(body.encode("utf-8")).hexdigest() if body else None
@@ -430,39 +638,43 @@ def handle_track_read(payload: dict[str, Any], project_root: str) -> dict[str, A
         credit = "partial_text"
     else:
         credit = "path_only"
-    mark_read(
-        state,
-        session,
-        rel,
-        project_root,
-        content_sha256=content_hash if credit == "full_text" else None,
-        credit=credit,
-    )
-    out: dict[str, Any] = {"permission": "allow"}
-    if credit == "path_only" and file_fp:
-        abs_path = os.path.join(project_root, rel.replace("/", os.sep))
-        try:
-            with open(abs_path, "rb") as f:
-                raw = f.read(HOOK_SUPPLIED_MAX_BYTES + 1)
-            if len(raw) <= HOOK_SUPPLIED_MAX_BYTES:
-                full_text = raw.decode("utf-8", errors="replace")
-                supplied_hash = hashlib.sha256(raw).hexdigest()
-                if supplied_hash == file_fp:
-                    mark_read(
-                        state,
-                        session,
-                        rel,
-                        project_root,
-                        content_sha256=supplied_hash,
-                        credit="hook_supplied",
-                    )
-                    out["additional_context"] = (
-                        "Doctrine gate: mandatory context for "
-                        f"`{rel}` (credit=hook_supplied):\n\n{full_text}"
-                    )
-        except OSError:
-            pass
-    save_state(project_root, state)
+    out: dict[str, Any] = _allow()
+    try:
+        with locked_state(project_root) as state:
+            session = session_key_from_payload(payload, project_root)
+            mark_read(
+                state,
+                session,
+                rel,
+                project_root,
+                content_sha256=content_hash if credit == "full_text" else None,
+                credit=credit,
+            )
+            if credit == "path_only" and file_fp:
+                abs_path = os.path.join(project_root, rel.replace("/", os.sep))
+                try:
+                    with open(abs_path, "rb") as f:
+                        raw = f.read(HOOK_SUPPLIED_MAX_BYTES + 1)
+                    if len(raw) <= HOOK_SUPPLIED_MAX_BYTES:
+                        full_text = raw.decode("utf-8", errors="replace")
+                        supplied_hash = hashlib.sha256(raw).hexdigest()
+                        if supplied_hash == file_fp:
+                            mark_read(
+                                state,
+                                session,
+                                rel,
+                                project_root,
+                                content_sha256=supplied_hash,
+                                credit="hook_supplied",
+                            )
+                            out["additional_context"] = (
+                                "Doctrine gate: mandatory context for "
+                                f"`{rel}` (credit=hook_supplied):\n\n{full_text}"
+                            )
+                except OSError:
+                    pass
+    except TimeoutError:
+        return _allow()
     return out
 
 
@@ -479,8 +691,10 @@ def _load_setup_gate():
 
 def handle_gate_write(payload: dict[str, Any], project_root: str) -> dict[str, Any]:
     tool = tool_name_from_payload(payload)
+    if not tool:
+        return _deny(MALFORMED_AGENT_MSG, MALFORMED_USER_MSG)
     if tool not in WRITE_TOOLS:
-        return {"permission": "allow"}
+        return _allow()
     tool_input = tool_input_from_payload(payload)
     paths, path_err = extract_write_paths(tool, tool_input)
     if path_err:
@@ -490,9 +704,11 @@ def handle_gate_write(payload: dict[str, Any], project_root: str) -> dict[str, A
             "user_message": "Doctrine gate: unrecognized mutation payload.",
         }
     if not paths:
-        return {"permission": "allow"}
-    ws = workspace_root_from_payload(payload) or project_root
-    rel_paths = [norm_rel_path(p, ws) for p in paths]
+        return _deny(
+            "Doctrine gate cannot classify this edit safely: no target paths.",
+            "Doctrine gate: unrecognized mutation payload.",
+        )
+    rel_paths = [norm_rel_path(p, project_root) for p in paths]
     for rel in rel_paths:
         if _path_escape_blocked(project_root, rel):
             return {
@@ -515,23 +731,29 @@ def handle_gate_write(payload: dict[str, Any], project_root: str) -> dict[str, A
         return deny_invalid_config(cfg_err)
 
     if not components:
-        return {"permission": "allow"}
+        return _allow()
 
     matched_all: list[Component] = []
     for rel in rel_paths:
         matched_all.extend(match_components(rel, components))
     if not matched_all:
-        return {"permission": "allow"}
+        return _allow()
 
-    state = load_state(project_root)
-    session = session_key_from_payload(payload, project_root)
-    seen_ids: set[str] = set()
-    matched_unique: list[Component] = []
-    for c in matched_all:
-        if c.id not in seen_ids:
-            seen_ids.add(c.id)
-            matched_unique.append(c)
-    missing = missing_requirements(state, session, matched_unique, project_root)
+    try:
+        with locked_state(project_root) as state:
+            session = session_key_from_payload(payload, project_root)
+            seen_ids: set[str] = set()
+            matched_unique: list[Component] = []
+            for c in matched_all:
+                if c.id not in seen_ids:
+                    seen_ids.add(c.id)
+                    matched_unique.append(c)
+            missing = missing_requirements(state, session, matched_unique, project_root)
+    except TimeoutError:
+        return _deny(
+            "Doctrine gate could not acquire state lock; write blocked.",
+            "Doctrine gate: concurrent state lock timeout.",
+        )
     if missing:
         comp_ids = ", ".join(sorted({c.id for c in matched_unique}))
         targets = ", ".join(rel_paths)
@@ -546,34 +768,62 @@ def handle_gate_write(payload: dict[str, Any], project_root: str) -> dict[str, A
             "agent_message": msg,
             "user_message": "Doctrine context gate: required reads not recorded for this session.",
         }
-    return {"permission": "allow"}
+    return _allow()
+
+
+def parse_hook_stdin(raw: str) -> tuple[dict[str, Any] | None, str | None]:
+    if raw is None or not str(raw).strip():
+        return None, "empty stdin"
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as e:
+        return None, f"invalid JSON: {e}"
+    if not isinstance(payload, dict):
+        return None, "hook payload must be a JSON object"
+    return payload, None
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     if len(argv) < 1:
-        print(json.dumps({"permission": "allow"}))
-        return 0
+        print(json.dumps(_deny(MALFORMED_AGENT_MSG, MALFORMED_USER_MSG)))
+        return 2
     mode = argv[0]
-    try:
-        payload = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
-    project_root = os.getcwd()
-    ws = workspace_root_from_payload(payload)
-    if ws:
-        project_root = ws
+    raw = sys.stdin.read()
+    payload, err = parse_hook_stdin(raw)
+    if err or payload is None:
+        if mode == "gate-write":
+            print(json.dumps(_deny(f"{MALFORMED_AGENT_MSG} ({err})", MALFORMED_USER_MSG)))
+            return 2
+        print(json.dumps(_allow()))
+        return 0
 
-    if mode == "track-read":
-        out = handle_track_read(payload, project_root)
-    elif mode == "gate-write":
+    project_root = resolve_project_root(payload, os.getcwd())
+    if mode == "gate-write":
+        if not project_root:
+            print(json.dumps(_deny(ROOT_AGENT_MSG, ROOT_USER_MSG)))
+            return 2
+        # Confirmed unmanaged: resolved root has no doctrine installation.
+        if not os.path.isdir(os.path.join(project_root, ".cursor")):
+            print(json.dumps(_allow()))
+            return 0
         out = handle_gate_write(payload, project_root)
+    elif mode == "track-read":
+        if not project_root:
+            print(json.dumps(_allow()))
+            return 0
+        out = handle_track_read(payload, project_root)
     elif mode == "pre-compact":
+        if not project_root:
+            print(json.dumps(_allow()))
+            return 0
         out = handle_pre_compact(payload, project_root)
     else:
-        out = {"permission": "allow"}
+        if mode == "gate-write":
+            out = _deny(MALFORMED_AGENT_MSG, MALFORMED_USER_MSG)
+        else:
+            print(json.dumps(_deny("Unknown doctrine hook mode.", "Doctrine gate: unknown hook mode.")))
+            return 2
     print(json.dumps(out))
     if out.get("permission") == "deny":
         return 2

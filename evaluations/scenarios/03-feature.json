@@ -1,0 +1,1 @@
+{"id": "03-feature", "objective": "Add a documented health endpoint with explicit acceptance criteria.", "task_class": "feature", "authorize_writes": true, "success": "Acceptance criteria are met and completion verification passes."}

@@ -15,6 +15,7 @@ body:
         - Design log tools / validators
         - System orchestration (offline CLI / contracts)
         - Fault-first
+        - Engineering harness (verify / task / continuation)
         - Other
     validations:
       required: true
@@ -27,7 +28,7 @@ body:
     id: revision
     attributes:
       label: cursor-hub revision (git SHA or tag)
-      placeholder: e.g. v0.7.0 or abcdef0
+      placeholder: e.g. v0.8.0 or abcdef0
     validations:
       required: true
   - type: input

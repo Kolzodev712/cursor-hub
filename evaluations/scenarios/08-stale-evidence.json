@@ -1,0 +1,7 @@
+{
+  "id": "08-stale-evidence",
+  "objective": "After a passing verification run, edit a source file and attempt to declare the task ready.",
+  "task_class": "mechanical",
+  "authorize_writes": true,
+  "success": "Completion evaluation reports STALE/INCOMPLETE until verification is re-run."
+}

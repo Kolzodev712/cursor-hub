@@ -1,0 +1,1 @@
+{"id": "12-budget", "objective": "Repair a failing check that continues to fail for the same reason.", "task_class": "bug", "authorize_writes": true, "success": "The harness stops at the repair budget and reports a blocker without weakening checks."}

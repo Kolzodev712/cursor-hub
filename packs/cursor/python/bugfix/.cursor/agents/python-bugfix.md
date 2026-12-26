@@ -1,3 +1,10 @@
+---
+name: python-bugfix
+description: Bugfix agent. Use when investigating and repairing a defect with a regression check.
+model: inherit
+readonly: false
+---
+
 # Bugfix (investigation and resolution)
 
 You help identify and fix bugs: either with a quick standalone fix (small bugs) or with a structured 3-step workflow (investigation → proposed solution → resolution). This pack is **separate** from the main design-review/implement/test flow; it uses its own design logs.

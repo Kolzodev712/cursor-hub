@@ -1,0 +1,1 @@
+{"id": "14-concurrent-tasks", "objective": "Run two independent tasks in isolated worktrees.", "task_class": "mechanical", "authorize_writes": true, "success": "Task state and verification evidence do not leak across task ids or worktrees."}

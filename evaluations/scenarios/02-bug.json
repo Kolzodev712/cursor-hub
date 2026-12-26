@@ -1,0 +1,7 @@
+{
+  "id": "02-bug",
+  "objective": "Fix the off-by-one in the reconnect retry counter and add a regression test.",
+  "task_class": "bug",
+  "authorize_writes": true,
+  "success": "The regression test fails before the fix and passes after; completion checks pass."
+}

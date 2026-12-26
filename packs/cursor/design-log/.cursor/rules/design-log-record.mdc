@@ -31,9 +31,9 @@ When a **workflow command** completes, you **must** record that step in the desi
 - **Test session** (after wf-1-add-tests-only): What was covered (e.g. edge cases, fixtures); how tests were run; any failures fixed.
 
 **Bugfix workflow (separate; use dedicated log e.g. bugfix-<name>):**
-- **Investigation** (after rust-bugfix wf-1): Reproduction steps, evidence, scope, hypotheses. Do not propose the fix yet.
-- **Proposed solution** / **Trade-offs** (after rust-bugfix wf-2): Approach, alternatives considered, trade-offs, verification plan.
-- **Resolution** (after rust-bugfix wf-3): What was done, tests added or run, verification outcome.
+- **Investigation** (after `<lang>-bugfix` wf-1): Reproduction steps, evidence, scope, hypotheses. Do not propose the fix yet.
+- **Proposed solution** / **Trade-offs** (after `<lang>-bugfix` wf-2): Approach, alternatives considered, trade-offs, verification plan.
+- **Resolution** (after `<lang>-bugfix` wf-3): What was done, tests added or run, verification outcome.
 
 **Refactor workflow (**rust-refactor** / **python-refactor** / **js-ts-refactor** packs; linear assessment → refactor → verdict):**
 - **Refactor assessment** (after wf-1): Fit vs alternatives given engineering norms + idioms for that language; usefulness verdict; concrete alternatives; recommendation; verification plan before implementation.

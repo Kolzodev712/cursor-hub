@@ -118,11 +118,17 @@ Empty `components` disables write gates (policy rules still apply).
 When Cursor runs project hooks:
 
 - **preToolUse (Write family):** If repository setup is `INCOMPLETE`, `INVALID`, or `STALE_SCHEMA`, denies substantive writes until `cursor-hub doctrine setup .` completes successfully. `COMPLETE_WITH_UNKNOWNS` is allowed — unknown facts must not be invented by agents.
-- **postToolUse (Read):** Tracks reads under `.cursor/doctrine/`, `.cursor/skills/`, and `components.json`. **Mandatory context** is satisfied only when the hook records **`full_text`** (Read tool output matches the file SHA-256) or **`hook_supplied`** (complete file emitted via `additional_context` for a path-only Read, file ≤512KB). Path-only or partial Read output does **not** unlock classified writes. File-change invalidation uses stored fingerprints.
+- **postToolUse (Read):** Tracks reads under `.cursor/doctrine/`, `.cursor/skills/`, and `components.json`. **Mandatory context** is satisfied only when the hook records **`full_text`** (Read tool output matches the file SHA-256) or **`hook_supplied`** (complete file emitted via `additional_context` for a path-only Read, file ≤512KB). JSON-encoded Read envelopes are unwrapped before matching. Unknown envelopes do **not** receive full-read credit. Path-only or partial Read output does **not** unlock classified writes. File-change invalidation uses stored fingerprints.
 - **preCompact:** Clears read credits for the session (re-read required after compaction).
 - **preToolUse (Write family):** Denies writes to classified paths until mandatory context is satisfied for that session; rejects path traversal and unrecognized multi-file mutation payloads where extraction is required.
 
 **Invalid `components.json`:** If the file **exists** but cannot be parsed or validated, **all substantive file writes** are denied until it is fixed. An empty valid `components: []` disables classification gates (policy rules still apply).
+
+**Malformed `gate-write` input:** The hook denies the write. It does not allow on parse failure.
+
+**Project root:** Hooks prefer `workspace_roots`, then walk up from the working directory. Nested working directories do not bypass the gate.
+
+**State updates:** Concurrent hook invocations serialize with a lock and atomic write.
 
 **Session keys:** Prefer Cursor `conversation_id` when present. Otherwise hooks use a **process+workspace ephemeral key** (`ephemeral:pid-…:root-…`) — not a global shared bucket. Reads recorded under one conversation id do not satisfy another.
 
@@ -143,7 +149,7 @@ Before adding harness features, run the **one-component** A/B procedure and scor
 |----------|-----------|
 | Hub rules/commands/agents | Hub-managed; `--overwrite` refreshes on collision |
 | Hub hook scripts | Hub-managed; refreshed on doctrine install |
-| `hooks.json` | **Merged** — user entries kept; hub entries (`doctrine_enforcement.py`, `doctrine_setup_gate.py`) refreshed on reinstall |
+| `hooks.json` | **Merged** — user entries kept; hub entries (`doctrine_enforcement.py`, `doctrine_setup_gate.py`, and `harness_stop.py` when the harness pack is installed) refreshed on reinstall |
 | `.cursor/doctrine/*` (after bootstrap) | **Project-managed** — never overwritten by install |
 | `.cursor/skills/*` | Hub files added/updated with `--overwrite`; existing files skipped otherwise |
 | Design logs `NNN-*.md` | **Project-managed** (unchanged) |

@@ -27,7 +27,7 @@ Known, documented limits are not vulnerabilities by themselves:
 - The engineering-doctrine hooks are engineering-process gates, not a security boundary. They cover only supported Cursor file-write tools; shell redirects, MCP writes and other paths bypass them.
 - Markdown rules, commands and skills are advisory. They do not guarantee that an agent complies.
 - The orchestration CLI is offline simulation only. Its journal is local, operator-owned storage, and it does not authenticate actors or verify real artifacts.
-- There is no uninstall or rollback command.
+- `cursor-hub uninstall` removes only unmodified files recorded in the installation manifest. It is not a full rollback of `hooks.json` or project-owned files.
 
 ## Secrets
 

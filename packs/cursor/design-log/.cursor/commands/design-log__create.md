@@ -24,4 +24,4 @@ Create a new design-log entry with a **slim template**. Design log location and 
 
 If the user provided a title or outline, use it to populate the sections. If not, add 1–2 sentence stubs so the user can edit.
 
-**Note:** When you run workflow commands (wf-1-design-review, wf-1-implement-module, wf-1-add-tests-only, or the bugfix workflow wf-1-investigation, wf-2-proposed-solution, wf-3-resolution), the design log is created or updated **automatically** at the end of that command. Use this command only when you want to create a log manually (e.g. from the slash menu without running a workflow step).
+**Note:** Workflow commands record a design-log step when a log is in use for that workstream. Routine work can keep a completion record instead. Use this command when you want to create a log manually (e.g. from the slash menu without running a workflow step).

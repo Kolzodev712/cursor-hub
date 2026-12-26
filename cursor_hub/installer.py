@@ -41,6 +41,7 @@ CURSOR_SUBDIRS_MERGED_FROM_PACKS = (RULES, COMMANDS, AGENTS)
 
 ALL_RUST_PACKS = [
     "design-log",
+    "engineering-harness",
     "rust-design-review",
     "rust-implementation",
     "rust-testing",
@@ -52,6 +53,7 @@ ALL_RUST_PACKS = [
 ]
 ALL_PYTHON_PACKS = [
     "design-log",
+    "engineering-harness",
     "python-design-review",
     "python-implementation",
     "python-testing",
@@ -63,6 +65,7 @@ ALL_PYTHON_PACKS = [
 ]
 ALL_JS_TS_PACKS = [
     "design-log",
+    "engineering-harness",
     "js-ts-design-review",
     "js-ts-implementation",
     "js-ts-testing",
@@ -74,6 +77,7 @@ ALL_JS_TS_PACKS = [
 ]
 ALL_TERRAFORM_PACKS = [
     "design-log",
+    "engineering-harness",
     "terraform-design-review",
     "terraform-implementation",
     "terraform-testing",
@@ -82,6 +86,10 @@ ALL_TERRAFORM_PACKS = [
     "documentation",
     "security",
 ]
+PROJECT_TOOLS = (
+    "new_design_log.py",
+    "validate_workflow_design_log.py",
+)
 LANGUAGE_PACK_SETS: dict[str, list[str]] = {
     "rust": ALL_RUST_PACKS,
     "python": ALL_PYTHON_PACKS,
@@ -400,24 +408,63 @@ def read_pack_version(pack_dir: str) -> str | None:
 
 
 def copy_tools(repo_root: str, target: str, dry_run: bool) -> None:
-    """Merge hub tools/ into target/.cursor/tools/ (overwrite same filenames; keep extra files)."""
+    """Merge project-facing hub tools into target/.cursor/tools/.
+
+    Hub-only validators, the installer wrapper, and TTY helpers stay in the hub checkout.
+    """
     src = os.path.join(repo_root, "tools")
     dst = os.path.join(target, CURSOR_DIR, TOOLS_DIR)
     if not os.path.isdir(src):
         return
     if dry_run:
-        print(f"[dry-run] would merge tools/ into {CURSOR_DIR}/{TOOLS_DIR}/")
+        print(f"[dry-run] would merge project tools into {CURSOR_DIR}/{TOOLS_DIR}/")
         return
     os.makedirs(dst, exist_ok=True)
-    for name in os.listdir(src):
-        if name == "__pycache__" or name.endswith(".pyc"):
-            continue
+    for name in PROJECT_TOOLS:
         src_file = os.path.join(src, name)
         if not os.path.isfile(src_file):
             continue
         dst_file = os.path.join(dst, name)
         shutil.copy2(src_file, dst_file)
     print(f"  Merged tools into {CURSOR_DIR}/{TOOLS_DIR}/ (run from project root: python {CURSOR_DIR}/{TOOLS_DIR}/new_design_log.py --slug <name>).")
+
+
+def detect_install_collisions(pack_dirs: list[str]) -> list[str]:
+    """Detect same-named agents/commands/rules shipped by more than one pack in this install."""
+    seen: dict[str, str] = {}
+    errors: list[str] = []
+    for pack_dir in pack_dirs:
+        pack_name = os.path.basename(pack_dir)
+        cursor = os.path.join(pack_dir, CURSOR_DIR)
+        for sub in CURSOR_SUBDIRS_MERGED_FROM_PACKS:
+            src_sub = os.path.join(cursor, sub)
+            if not os.path.isdir(src_sub):
+                continue
+            for name in os.listdir(src_sub):
+                key = f"{sub}/{name}"
+                if key in seen and seen[key] != pack_name:
+                    errors.append(f"{key} shipped by both {seen[key]} and {pack_name}")
+                else:
+                    seen[key] = pack_name
+    return errors
+
+
+def list_owned_relative_files(target: str) -> list[str]:
+    owned: list[str] = []
+    cursor = os.path.join(target, CURSOR_DIR)
+    for sub in (RULES, COMMANDS, AGENTS, HOOKS, TOOLS_DIR, "skills"):
+        base = os.path.join(cursor, sub)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _, filenames in os.walk(base):
+            for name in filenames:
+                abs_path = os.path.join(dirpath, name)
+                rel = os.path.relpath(abs_path, target).replace("\\", "/")
+                owned.append(rel)
+    hooks_json = os.path.join(cursor, HOOKS_JSON)
+    if os.path.isfile(hooks_json):
+        owned.append(f"{CURSOR_DIR}/{HOOKS_JSON}")
+    return owned
 
 
 def ensure_design_log_dir(target: str, dry_run: bool, *, refresh_readme: bool = False) -> None:
@@ -473,6 +520,13 @@ def run_install(
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
+    collisions = detect_install_collisions(pack_dirs)
+    if collisions:
+        print("Error: pack filename collisions would silently overwrite installed files:", file=sys.stderr)
+        for item in collisions:
+            print(f"  {item}", file=sys.stderr)
+        return 1
+
     print(f"Target: {target}")
 
     if not dry_run:
@@ -516,6 +570,30 @@ def run_install(
 
     ensure_design_log_dir(target, dry_run, refresh_readme=refresh_design_log_readme)
     copy_tools(repo_root, target, dry_run)
+
+    if not dry_run:
+        from cursor_hub.install_manifest import collect_owned_files, write_manifest
+
+        versions = {}
+        resolved_names = []
+        for pack_dir in pack_dirs:
+            meta = read_pack_yml(pack_dir)
+            name = str(meta.get("name") or os.path.basename(pack_dir))
+            resolved_names.append(name)
+            ver = read_pack_version(pack_dir)
+            if ver:
+                versions[name] = ver
+        profiles = ["learning"] if "learning" in pack_names else ["delivery"]
+        owned = collect_owned_files(target, list_owned_relative_files(target))
+        write_manifest(
+            target,
+            hub_version="0.8.0",
+            packs=resolved_names,
+            pack_versions=versions,
+            profiles=profiles,
+            owned_files=owned,
+            hub_root=repo_root,
+        )
 
     if dry_run:
         print("Dry run complete. No files written.")

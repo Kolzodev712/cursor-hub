@@ -10,7 +10,7 @@
 2. **Plan phases:** Break into 3–6 phases (e.g. introduce new types, migrate call sites, delete old path). Each phase should leave the tree buildable and tests passing when possible.
 3. **Per phase:**
    - Edit only what that phase needs; avoid scope creep beyond the assessment.
-   - Run verification: `cargo fmt --all -- --check` (then `cargo fmt --all` if needed), `cargo clippy --fix --allow-dirty --all-targets --all-features -- -D warnings`, `cargo test --all-features`. Optionally `cargo audit` and `cargo check --all-targets --all-features` if the project uses them. If the project has a justfile, `just` recipes may substitute. Fix failures before continuing.
+   - Run verification: `cargo fmt --all -- --check` (then `cargo fmt --all` if needed), `cargo clippy --all-targets -- -D warnings`, `cargo test`. Optionally `cargo audit` and `cargo check --all-targets --all-features` if the project uses them. If the project has a justfile, `just` recipes may substitute. Fix failures before continuing.
 4. **Deviations:** If you diverge from the assessment, document **why** in the log before finishing.
 5. **Record in design log (mandatory):** Append **Refactor implementation** — what changed (modules, APIs, dependency changes), deviations, verification outcome (commands run, pass/fail). **Workflow stamp:** Append exactly one standalone line `[cursor-hub workflow] step=refactor-implement`.
 6. **Verify:** Run `python .cursor/tools/validate_workflow_design_log.py --step refactor-implement` from the project root until it passes.

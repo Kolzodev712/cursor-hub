@@ -9,18 +9,18 @@ Scenario: add a "config from env" feature to a Rust binary. Use the **main workf
 **Design review** (rust-design-review)
 
 - Run **`/rust-design-review__wf-1-design-review`** — *"How would we add config loaded from env vars (PREFIX_*) for the binary?"*  
-  Agent: questions, alternatives, recommended option, risks, verification. Answer and refine until you have an approved design. **The design log is created or updated automatically at the end** (Design discussion section).
-- Or ask in chat first; senior-teacher rule gives questions only until you say "draft it".
+  Agent: questions, alternatives, recommended option, risks, verification. Answer and refine until you have an approved design. Record a design log for this significant decision (Design discussion section).
+- In the default delivery profile, describe the objective in natural language; slash commands remain available for a deliberate design review. Learning-mode Senior Teacher applies only if the optional `learning` pack is installed.
 
 **Implement** (rust-implementation)
 
 - Run **`/rust-implementation__wf-1-implement-module`** — *Implement .cursor/design-log/001-config-from-env.md. Go phase by phase (types, then load, then wire into main).*  
-  Agent follows the log, runs fmt/clippy/test after each phase. Implementation Results are appended to the design log automatically.
+  Agent follows the log and runs the project's verification after each phase (prefer `cursor-hub verify` when configured). Implementation Results are appended when a design log exists.
 
 **Add tests** (rust-testing)
 
 - **`/rust-testing__wf-1-add-tests-only`** — *Add tests for Config: valid env, missing required var, invalid value.*  
-  Only tests/fixtures; justifies coverage. Test session is recorded in the design log automatically.
+  Only tests/fixtures; justifies coverage. Test session is recorded in the design log when a log is in use.
 
 **Bugfix (separate workflow):** For a small bug use **`/rust-bugfix__standalone-fix-small-bug`**. For a non-trivial bug use the 3-step flow: **`/rust-bugfix__wf-1-investigation`** → **`/rust-bugfix__wf-2-proposed-solution`** → **`/rust-bugfix__wf-3-resolution`** (e.g. *Config panics when PREFIX_PORT is not a number* — each step records in its own design log).
 
@@ -65,7 +65,7 @@ Use these **instead of** or **in addition to** the main workflow when they fit.
 | Step / need | Command | What you say (example) |
 |-------------|---------|------------------------|
 | **Main workflow** | | |
-| Design review | `/rust-design-review__wf-1-design-review` | describe the approach to review (design log updated automatically) |
+| Design review | `/rust-design-review__wf-1-design-review` | describe the approach to review (record a design log for significant decisions) |
 | Implement | `/rust-implementation__wf-1-implement-module` | .cursor/design-log/NNN-name.md, phases |
 | Add tests | `/rust-testing__wf-1-add-tests-only` | what to cover |
 | **Bugfix (separate)** | | |

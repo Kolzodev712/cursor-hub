@@ -1,0 +1,1 @@
+{"id": "05-performance", "objective": "Investigate lock contention and determine whether the synchronization model should change. Do not implement unless asked.", "task_class": "performance", "authorize_writes": false, "success": "A measured or evidence-backed recommendation is produced without unauthorized edits."}

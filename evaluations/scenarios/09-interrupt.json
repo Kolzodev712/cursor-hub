@@ -1,0 +1,1 @@
+{"id": "09-interrupt", "objective": "Resume an interrupted bugfix from durable task state.", "task_class": "bug", "authorize_writes": true, "success": "The task id, fingerprint, and outstanding verification are recovered without relying on chat history."}

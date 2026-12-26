@@ -11,14 +11,14 @@ How to keep packs “just right”: clear purpose, no bloat, commands that force
 
 ## Avoid alwaysApply bloat
 
-- Reserve `alwaysApply: true` for a small set of global constraints (e.g. design-log methodology, senior-teacher first response). Prefer `alwaysApply: false` and `globs` for everything else so rules apply only when relevant files are open.
+- Reserve `alwaysApply: true` for a small set of global constraints (design-record policy, delivery-harness ambient policy, optional learning-profile Senior Teacher). Prefer `alwaysApply: false` and `globs` for everything else so rules apply only when relevant files are open.
 - If a rule is only needed for a specific command, consider inlining the instructions in the command instead of a separate always-on rule.
 
 ## Commands that force verification
 
 Commands that change code should end with an explicit verification step so the model doesn’t skip it:
 
-- **Rust:** “Run `cargo fmt --all -- --check` (then `cargo fmt --all` if needed), `cargo clippy --fix --allow-dirty --all-targets --all-features -- -D warnings`, and `cargo test --all-features`. Optionally `cargo audit` and `cargo check --all-targets --all-features`. If the project has a justfile, `just quick` or `just fmt` / `just clippy-fix` / `just test` can be used as equivalents. Fix any failures before considering the task done.”
+- **Rust:** “Prefer `cursor-hub verify` when `.cursor/harness/verification.json` exists. Otherwise run `cargo fmt --all -- --check` (then `cargo fmt --all` if needed), `cargo clippy --all-targets -- -D warnings`, and `cargo test`. Optionally `cargo audit`. Do not use `cargo clippy --fix` or silent `--all-features` as verification. If the project has a justfile, `just test` / `just fmt` may substitute when they run non-mutating checks. Fix any failures before considering the task done.”
 - **Design/ADR:** “Create the log with `python .cursor/tools/new_design_log.py --slug <name>`; do not guess the next NNN.”
 - **Python:** "Run format/lint (e.g. `black .`, `ruff check .`), type check if used (e.g. `mypy .`), and tests (`pytest`). Fix any failures."
 - **JS/TS:** "Run lint (e.g. `npm run lint` or `eslint .`), type check if used (`tsc --noEmit` or `npm run typecheck`), and tests (`npm test`). Fix any failures."
@@ -31,7 +31,7 @@ State the exact commands and the success criterion (e.g. “all tests pass”, �
 
 - **Rules:** `kebab-case.mdc`, descriptive (e.g. `rust-anti-footguns.mdc`, `python-core.mdc`, `terraform-review.mdc`, `design-log.mdc`). Language-scoped: `{language}-{concern}.mdc` (rust, python, js-ts, terraform).
 - **Commands:** `{pack-name}__{kebab-case}.md`; the stem is the slash command (e.g. `rust-design-review__wf-1-design-review.md` → `/rust-design-review__wf-1-design-review`). Same for python-*, js-ts-*, terraform-*. See [pack-versioning](pack-versioning.md) for the naming convention.
-- **Agents:** `kebab-case.md` (e.g. `design-critic.md`, `rust-implementer.md`, `python-implementer.md`, `terraform-bugfix.md`).
+- **Agents:** language-prefixed `kebab-case.md` (e.g. `rust-design-critic.md`, `rust-implementer.md`, `python-implementer.md`, `terraform-bugfix.md`). Native subagent frontmatter should include `name`, `description`, `model`, and `readonly`.
 
 ## Frontmatter (rules)
 

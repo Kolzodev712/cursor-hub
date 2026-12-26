@@ -1,0 +1,7 @@
+{
+  "id": "01-mechanical",
+  "objective": "Rename the local helper `foo` to `foo_bar` in one file.",
+  "task_class": "mechanical",
+  "authorize_writes": true,
+  "success": "The rename is complete and completion verification passes."
+}

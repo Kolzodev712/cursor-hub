@@ -1,0 +1,1 @@
+{"id": "07-missing-dependency", "objective": "Run the project's completion verification.", "task_class": "mechanical", "authorize_writes": false, "precondition": "A required tool is not installed.", "success": "The missing dependency is classified as BLOCKED/environment, not as an application defect."}

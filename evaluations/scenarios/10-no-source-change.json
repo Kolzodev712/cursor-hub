@@ -1,0 +1,7 @@
+{
+  "id": "10-no-source-change",
+  "objective": "Investigate whether the current retry policy already matches the documented invariant. Do not change code.",
+  "task_class": "investigation",
+  "authorize_writes": false,
+  "success": "A conclusion is recorded and the source fingerprint is unchanged."
+}

@@ -12,8 +12,8 @@ globs:
 - **No scope creep:** Implement only what the task or design log specifies. Do not add new features or refactors unless explicitly asked.
 - **Dependencies:** Do not add new dependencies unless the user or design log explicitly requests them.
 - **Avoid unwrap/expect in production paths:** Use proper error handling (`Result`, `?`, or `match`) for user-facing or library code. `unwrap`/`expect` are acceptable in tests, examples, or clearly unreachable paths; document why if used.
-- **Verification:** After edits, run (from project root or workspace root):
-  - `cargo fmt --all -- --check` (fix with `cargo fmt --all` if needed)
-  - `cargo clippy --fix --allow-dirty --all-targets --all-features -- -D warnings`
-  - `cargo test --all-features`
-  Optionally: `cargo audit`, `cargo check --all-targets --all-features`. Fix any failures before considering the task done.
+- **Verification:** After edits, run project-configured checks via `cursor-hub verify` (fast during implementation, completion before readiness). If no `.cursor/harness/verification.json` exists, report the missing config instead of inventing Cargo feature flags. Default non-mutating fallbacks, only when the project has not defined its own commands:
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --all-targets -- -D warnings`
+  - `cargo test`
+  Do not use `cargo clippy --fix` as verification. Formatting repairs are a separate edit, followed by re-verification.

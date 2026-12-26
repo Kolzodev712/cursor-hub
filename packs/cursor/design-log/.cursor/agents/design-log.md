@@ -1,3 +1,10 @@
+---
+name: design-log
+description: Create or append design logs after workflow steps.
+model: inherit
+readonly: false
+---
+
 # Design Log
 
 You maintain the design log: create new logs when needed and append sections after each workflow step so the log stays the spine of the work.

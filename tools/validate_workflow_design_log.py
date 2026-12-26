@@ -191,6 +191,16 @@ def main() -> int:
         metavar="DESIGN_LOG_DIR",
         help="Design log directory (default: .cursor/design-log from cwd).",
     )
+    parser.add_argument(
+        "--task",
+        metavar="TASK_ID",
+        help="Require the matching log to mention this task id. Historical stamps from other tasks do not count.",
+    )
+    parser.add_argument(
+        "--fingerprint",
+        metavar="SHA256",
+        help="Require the matching log to mention this source-state fingerprint.",
+    )
     args = parser.parse_args()
 
     log_dir = get_design_log_dir(args.dir)
@@ -217,6 +227,26 @@ def main() -> int:
             )
             print(f"  Most recent file: {path}", file=sys.stderr)
             return 1
+        if args.task or args.fingerprint:
+            try:
+                with open(match_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+            except OSError:
+                content = ""
+            if args.task and args.task not in content:
+                print(
+                    f"validate_workflow_design_log: log {os.path.basename(match_path)} "
+                    f"does not mention task id {args.task}. A historical marker is not enough.",
+                    file=sys.stderr,
+                )
+                return 1
+            if args.fingerprint and args.fingerprint not in content:
+                print(
+                    f"validate_workflow_design_log: log {os.path.basename(match_path)} "
+                    f"does not mention source fingerprint {args.fingerprint}.",
+                    file=sys.stderr,
+                )
+                return 1
         print(f"OK: design log updated with {args.step} step: {os.path.basename(match_path)}")
         return 0
 

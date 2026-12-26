@@ -2,7 +2,7 @@
 
 Use when you want to **record a completed step** in the design log without re-running a workflow command (e.g. you did design or a bugfix in chat and want to log it).
 
-Append (or create) a design log entry for one step type: **Design discussion**, **Implementation Results**, **Test session**, (bugfix workflow) **Investigation**, **Proposed solution / Trade-offs**, **Resolution**, or (Rust refactor workflow) **Refactor assessment**, **Refactor implementation**, **Refactor outcome review**.
+Append (or create) a design log entry for one step type: **Design discussion**, **Implementation Results**, **Test session**, (bugfix workflow) **Investigation**, **Proposed solution / Trade-offs**, **Resolution**, or (refactor workflow for Rust / Python / JS/TS) **Refactor assessment**, **Refactor implementation**, **Refactor outcome review**.
 
 ## Steps
 
@@ -13,7 +13,7 @@ Append (or create) a design log entry for one step type: **Design discussion**, 
    - **Implementation Results:** What was done, deviations, test outcome.
    - **Test session:** What was covered, how tests were run.
    - **Bugfix workflow:** Investigation (evidence, hypotheses), Proposed solution / Trade-offs, or Resolution (what was done, verification).
-   - **Rust refactor workflow:** Refactor assessment, Refactor implementation, or Refactor outcome review (criteria vs verdict).
+   - **Refactor workflow (rust-refactor / python-refactor / js-ts-refactor):** Refactor assessment, Refactor implementation, or Refactor outcome review (criteria vs verdict).
    - **Bugfix (single):** What was wrong, what fixed it, test that passes.
 4. **Keep it short:** A few sentences to a short paragraph per section.
 

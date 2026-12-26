@@ -2,13 +2,13 @@
 
 A modular toolkit for Cursor-based AI engineering: reusable workflows, agent skills, project governance, verification gates, and an optional offline system-orchestration kit. You install the parts you want into a project's `.cursor/` directory from a Git checkout of this repository.
 
-Version 0.7.0 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
+Version 0.8.0 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
 
 ## What problems does cursor-hub solve?
 
 | Problem | What cursor-hub provides |
 |---------|--------------------------|
-| AI-assisted changes jump straight to code, and the reasoning is lost. | A design-first workflow (design review, then implement, then test; separate bugfix, refactor and review flows) that records decisions as numbered **design logs** in the project's `.cursor/design-log/`. |
+| AI-assisted changes jump straight to code, and the reasoning is lost. | A delivery-default harness plus optional design-review, implement, test, bugfix, refactor, and review flows. Significant decisions can be recorded as numbered **design logs** in the project's `.cursor/design-log/`. |
 | Rules, commands and agents are copied between repositories by hand and drift apart. | Versioned **packs** with one installer that merges them into a project, with documented overwrite behaviour. |
 | Language-specific habits (Rust, Python, JS/TS, Terraform) are re-explained in every chat. | Per-language **packs** with matching structure: design-review, implementation, testing, bugfix, review, and (for Rust, Python, JS/TS) refactor. |
 | Generic AI advice ignores a project's objectives, invariants and workload. | An optional **engineering-doctrine** pack: a guided repository setup, project-owned doctrine files, a layered knowledge skill, and hooks that gate certain writes. |
@@ -22,7 +22,7 @@ Version 0.7.0 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzode
 - Maintainers who want ambient project policy (doctrine) plus a small set of mechanical write gates, and who accept that those gates are engineering-process controls, not a security boundary.
 - People designing AI-driven systems who want a structured design/review kit and an offline way to exercise lifecycle contracts.
 
-It is probably not for you if you want a hosted service, a standalone PyPI package, or a runtime that runs autonomous agents. cursor-hub is a Cursor-only collection of files plus a small Python installer.
+It is probably not for you if you want a hosted service, a standalone PyPI package, or a live autonomous runtime. cursor-hub is a Cursor-only collection of files, a small Python installer, and a local verification/task harness.
 
 ## How is this different from a collection of prompts or Cursor rules?
 
@@ -94,8 +94,8 @@ The installer writes only inside the target's `.cursor/`:
 | Writes | Details |
 |--------|---------|
 | `.cursor/rules/`, `.cursor/commands/`, `.cursor/agents/` | Merged from the selected packs, plus the shared `_shared` foundation (design-log methodology), which is always included. |
-| `.cursor/tools/` | Hub scripts (`new_design_log.py`, `validate_workflow_design_log.py`, ...) merged by filename; extra local files are kept; same-named files are replaced. |
-| `.cursor/skills/` | Skills declared by a pack's `skills:` (for example `engineering-doctrine`, `fault-first`, `system-orchestration`, `rust-best-practices`). |
+| `.cursor/tools/` | Project-facing helpers `new_design_log.py` and `validate_workflow_design_log.py`, merged by filename; extra local files are kept; same-named files are replaced. |
+| `.cursor/skills/` | Skills declared by a pack's `skills:` (for example `engineering-harness`, `design-log-methodology`, `engineering-doctrine`, `fault-first`, `system-orchestration`, `rust-best-practices`). |
 | `.cursor/design-log/README.md` | Created only when absent. Numbered logs are never touched. |
 | Doctrine pack only: `.cursor/hooks/`, `.cursor/hooks.json`, `.cursor/doctrine/` | Hook scripts copied and `hooks.json` **merged** (hub entries refreshed, your other entries preserved; the install errors out if an existing `hooks.json` is invalid JSON). Missing doctrine files are bootstrapped once. |
 
@@ -107,9 +107,11 @@ The installer writes only inside the target's `.cursor/`:
 - **`--refresh-design-log-readme`:** an explicit escape hatch that overwrites `.cursor/design-log/README.md` only.
 - Use `--dry-run` first. Re-running an install is the supported way to add packs or pick up hub updates.
 
-### Limitation: no uninstall or rollback
+### Uninstall
 
-There is **no uninstall or rollback command**. To remove or revert an install, delete or restore the files yourself. The simplest safe practice is to install into a project under version control, run `git status` and `git diff`, and use Git to revert. For the doctrine pack that includes removing the hub's entries from `.cursor/hooks.json`. Try the install in a disposable directory first.
+Installs write `.cursor/cursor-hub-manifest.json`. `cursor-hub uninstall <target>` removes unmodified hub-owned files listed there. Locally modified files are skipped. Numbered design logs and project doctrine are never treated as hub-owned. Review `git status` after uninstall; `hooks.json` may still contain hub hook entries.
+
+Day-to-day harness use: [docs/harness.md](docs/harness.md). Upgrade notes: [docs/migration-0.8.md](docs/migration-0.8.md).
 
 ## Which components are optional?
 
@@ -117,10 +119,11 @@ The shared foundation (`_shared`, design-log methodology and tools) comes with a
 
 | Component | What it is | Included in `--lang <language> all`? | Hooks? | Install |
 |-----------|-----------|:---:|:---:|---------|
-| **Language packs** | design-review, implementation, testing, bugfix, review (and refactor for Rust, Python, JS/TS) for **rust**, **python**, **js-ts**, **terraform**, plus shared `design-log`, `documentation`, `security`. | Yes | No | `cursor-hub install --lang python all <target>` |
+| **Language packs** | design-review, implementation, testing, bugfix, review (and refactor for Rust, Python, JS/TS) for **rust**, **python**, **js-ts**, **terraform**, plus shared `design-log`, `engineering-harness`, `documentation`, `security`. | Yes | Harness stop hook | `cursor-hub install --lang python all <target>` |
+| **Learning profile** | Optional Senior Teacher questions-first rule. Not part of default delivery installs. | No (opt in) | No | `cursor-hub install learning <target>` |
 | **Engineering doctrine** | Ambient policy rule, layered knowledge skill, project `.cursor/doctrine/` bootstrap, guided repository setup, write gates. See [docs/engineering-doctrine.md](docs/engineering-doctrine.md). | No (opt in) | **Yes** | `cursor-hub install engineering-doctrine <target>` |
 | **Design logs** | Numbered decisions in `.cursor/design-log/`, a deterministic `new_design_log.py`, and a workflow validator. | Yes (via `design-log` and workflows) | No | Comes with the language packs; or `cursor-hub install design-log <target>` |
-| **Verification gates** | Mechanical checks: doctrine write gates (hooks) and the design-log step validator. Standalone `gate-*` commands are advisory prompts, not enforcement. | Validator: yes. Hook gates: no | Hook gates only | Hook gates come with `engineering-doctrine` |
+| **Verification gates** | Mechanical checks: `cursor-hub verify` from project config, doctrine write gates (hooks), and the design-log step validator. Standalone `gate-*` commands are advisory prompts, not enforcement. | Harness runner and validator: yes. Hook gates: no | Harness stop hook; doctrine hook gates only with doctrine | `cursor-hub verify-init`; hook gates come with `engineering-doctrine` |
 | **Fault-first** | Read-only failure analysis: `/fault-first__analyze` plus a skill. No edits, no fault injection. See [docs/fault-first.md](docs/fault-first.md). | No (opt in) | No | `cursor-hub install fault-first <target>` |
 | **System orchestration** | Design/review commands, skill, and an offline simulator CLI. Not a live runtime. See [docs/system-orchestration.md](docs/system-orchestration.md). | No (opt in) | No | `cursor-hub install system-orchestration <target>` |
 
@@ -133,7 +136,8 @@ Most of cursor-hub is **Markdown instructions** (rules, commands, agents, skills
 A small number of controls are **mechanical**:
 
 - **Doctrine hooks** (`engineering-doctrine` pack) run as Cursor project hooks. They deny substantive writes while repository setup is `INCOMPLETE`, `INVALID` or `STALE_SCHEMA`, and deny writes to classified paths until the required doctrine files were read in full in that session. An invalid `components.json` blocks all substantive writes (fail-closed).
-- **Design-log validator** (`validate_workflow_design_log.py --step <step>`) checks that a recorded workflow step exists. Workflow commands tell the agent to run it; whether they do is still up to the agent.
+- **Harness verification** (`cursor-hub verify`) runs project-owned commands from `.cursor/harness/verification.json` and records evidence. Missing config is `BLOCKED`. The stop hook may request continuation; it does not itself run the suite.
+- **Design-log validator** (`validate_workflow_design_log.py --step <step>`) checks that a recorded workflow step exists. Workflow commands tell the agent to run it; whether they do is still up to the agent. A stamp is not proof that implementation is correct.
 - **Repository validators and tests** (`validate_packs.py`, `validate_doctrine_sources.py`, `unittest`) check the hub's own content in CI.
 
 Limits you should know:
@@ -183,14 +187,16 @@ After a workflow command, run `python .cursor/tools/validate_workflow_design_log
 
 ## Languages
 
-Language profiles for `--lang` are **rust**, **python**, **js-ts** and **terraform**. Each installs `design-log`, `documentation`, `security` and that language's packs. Rust, Python and JS/TS include a refactor pack; Terraform does not yet. `rust-implementation` also installs the `rust-best-practices` skill. Use `cursor-hub install --lang <language> all <target_dir>`. On Windows PowerShell the same commands work with `..\my-project` style paths.
+Language profiles for `--lang` are **rust**, **python**, **js-ts** and **terraform**. Each installs `design-log`, `engineering-harness`, `documentation`, `security` and that language's packs. Rust, Python and JS/TS include a refactor pack; Terraform does not yet. `rust-implementation` also installs the `rust-best-practices` skill. `engineering-harness` installs the delivery-profile rule, independent reviewer, stop hook, and skills. Use `cursor-hub install --lang <language> all <target_dir>`. On Windows PowerShell the same commands work with `..\my-project` style paths.
 
 ## Pack overview
 
 | Pack | Use when you want... |
 |------|----------------------|
-| **design-log** | Design log creation and automatic recording after each workflow step; manual `/design-log__create` and `/design-log__record-step`. |
-| **`<lang>`-design-review** | Questions before drafting, a design-review bar, ADR creation, decision summaries. |
+| **design-log** | Design log creation, manual recording, `/design-log__create` and `/design-log__record-step`. |
+| **engineering-harness** | Delivery-profile ambient rule, task/verification CLI integration, independent reviewer, stop hook. |
+| **learning** | Optional Senior Teacher questions-first rule (opt in). |
+| **`<lang>`-design-review** | A design-review bar, alternatives, ADR creation, decision summaries. |
 | **`<lang>`-implementation** | Small diffs, no scope creep, a language-appropriate verification loop. |
 | **`<lang>`-testing** | Add-tests-only, deterministic tests, fixtures. |
 | **`<lang>`-bugfix** | Small standalone fixes or a 3-step workflow (investigation, proposed solution, resolution). |
@@ -220,6 +226,7 @@ python3 -m unittest discover -s tests -v
 
 - [CATALOG.md](CATALOG.md): every pack, command, rule and agent
 - [AGENTS.md](AGENTS.md): contributor/agent contract
+- [docs/harness.md](docs/harness.md), [docs/harness-limitations.md](docs/harness-limitations.md), [docs/migration-0.8.md](docs/migration-0.8.md)
 - [docs/using-packs.md](docs/using-packs.md), [docs/pack-versioning.md](docs/pack-versioning.md), [docs/authoring-guidelines.md](docs/authoring-guidelines.md), [docs/cursor-primitives.md](docs/cursor-primitives.md)
 - [docs/engineering-doctrine.md](docs/engineering-doctrine.md), [docs/doctrine-source-audit.md](docs/doctrine-source-audit.md), [docs/experiment-engineering-doctrine.md](docs/experiment-engineering-doctrine.md)
 - [docs/fault-first.md](docs/fault-first.md)

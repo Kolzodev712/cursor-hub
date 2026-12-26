@@ -6,7 +6,7 @@ Brief reference for how this hub uses Cursor’s building blocks.
 
 - **What:** Persistent instructions the model can see. Stored as Markdown with YAML frontmatter.
 - **When:** Either **always** (`alwaysApply: true`) or when **specific files** are in context (`globs: ["**/*.rs"]`).
-- **Use:** Standards, “how we work” (e.g. design log, senior teacher), language-specific guidelines. Keep each rule focused and short; long procedures belong in commands.
+- **Use:** Standards, “how we work” (e.g. design records, delivery harness), language-specific guidelines. Keep each rule focused and short; long procedures belong in commands. Learning-mode Senior Teacher is optional and not part of a default install.
 
 ## Commands (`.cursor/commands/*.md`)
 
@@ -17,8 +17,8 @@ Brief reference for how this hub uses Cursor’s building blocks.
 ## Agents (`.cursor/agents/*.md`)
 
 - **What:** Specialized agent personas. Each file describes behavior and scope for an agent.
-- **When:** User or flow runs a command that embodies that agent (e.g. design critic, implementer, reviewer).
-- **Use:** Focused roles (design critic, implementer, reviewer, test author, documentation) so the right checklist and tone apply when you run the matching command.
+- **When:** Cursor can invoke them as native subagents. Slash commands also inline the matching role when you run that workflow.
+- **Use:** Focused roles with unique filenames (`rust-design-critic.md`, `independent-reviewer.md`, …) so multi-pack installs do not collide.
 
 ## Comparison table
 
@@ -26,14 +26,14 @@ Brief reference for how this hub uses Cursor’s building blocks.
 |-----------|----------|--------|----------------|---------|-------|
 | **Rules** | `.cursor/rules/*.mdc` | Markdown + YAML frontmatter | Always (`alwaysApply: true`) or when globs match open files | Guardrails, standards, language/style | Per-file or global |
 | **Commands** | `.cursor/commands/*.md` | Markdown | User runs `/command-name` | Multi-step workflows, one-off tasks | Single run |
-| **Agents** | `.cursor/agents/*.md` | Markdown | Invoked by the matching command | Persona, tone, checklist for that flow | Per command |
+| **Agents** | `.cursor/agents/*.md` | Markdown + YAML frontmatter | Native subagent, or inlined by the matching command | Persona, tone, checklist for that role | Per role |
 | **Skills** (if adopted) | `.cursor/skills/` or hub-only | Skill definition | When skill is invoked | Reusable authoring or tooling workflows | As defined |
 
 Use this table to choose the right primitive or to author new ones; see [authoring-guidelines.md](authoring-guidelines.md) for rule templates and [command-authoring-examples.md](command-authoring-examples.md) for command examples.
 
 ## Hooks
 
-**Hooks** (optional, via **engineering-doctrine** pack): `.cursor/hooks.json` and scripts under `.cursor/hooks/` can gate tool use (e.g. require project doctrine reads before writes to classified paths). See [engineering-doctrine.md](engineering-doctrine.md).
+**Hooks:** The **engineering-harness** pack merges a stop hook that may request bounded continuation. The optional **engineering-doctrine** pack merges write gates (for example, require project doctrine reads before writes to classified paths). See [harness.md](harness.md) and [engineering-doctrine.md](engineering-doctrine.md).
 
 **Skills:** Hub skills live under `skills/` in the repo; packs may declare `skills:` dependencies in `pack.yml` for automatic install into `.cursor/skills/`.
 

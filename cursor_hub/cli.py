@@ -85,6 +85,39 @@ def cmd_doctrine_validate(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    from cursor_hub.install_manifest import detect_local_modifications, load_manifest, manifest_path
+
+    target = os.path.abspath(args.target)
+    manifest = load_manifest(target)
+    if not manifest:
+        print("No .cursor/cursor-hub-manifest.json found; nothing to uninstall.", file=sys.stderr)
+        return 1
+    mods = detect_local_modifications(target, manifest)
+    modified = {m["path"] for m in mods}
+    removed = 0
+    skipped = 0
+    for rel in sorted((manifest.get("owned_files") or {})):
+        path = os.path.join(target, rel)
+        if rel in modified:
+            print(f"skip locally modified: {rel}")
+            skipped += 1
+            continue
+        if args.dry_run:
+            print(f"[dry-run] would remove {rel}")
+            removed += 1
+            continue
+        if os.path.isfile(path):
+            os.remove(path)
+            removed += 1
+    if not args.dry_run:
+        mpath = manifest_path(target)
+        if os.path.isfile(mpath):
+            os.remove(mpath)
+    print(f"Uninstall complete: removed={removed} skipped_modified={skipped}")
+    return 0
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     target = args.target
     pack_names = installer.expand_pack_names(args.packs, args.lang)
@@ -119,6 +152,8 @@ def main() -> int:
     subparsers = parser.add_subparsers(dest="command", required=True, help="Command")
     from cursor_hub.orchestration.cli import configure_parser
     configure_parser(subparsers)
+    from cursor_hub.harness.cli import configure_parser as configure_harness_parser
+    configure_harness_parser(subparsers)
 
     # install
     install_parser = subparsers.add_parser("install", help="Install packs into a target directory")
@@ -197,6 +232,14 @@ def main() -> int:
     _doctrine_target(validate_p)
     validate_p.set_defaults(func=cmd_doctrine_validate)
 
+    uninstall_parser = subparsers.add_parser(
+        "uninstall",
+        help="Remove unmodified hub-owned files recorded in the installation manifest",
+    )
+    uninstall_parser.add_argument("target", nargs="?", default=".")
+    uninstall_parser.add_argument("--dry-run", action="store_true")
+    uninstall_parser.set_defaults(func=cmd_uninstall)
+
     parsed = parser.parse_args()
 
     # Resolve target for install: --target, or last positional if multiple, or cwd
@@ -224,6 +267,10 @@ def main() -> int:
                         "documentation",
                         "security",
                         "engineering-doctrine",
+                        "engineering-harness",
+                        "learning",
+                        "fault-first",
+                        "system-orchestration",
                     )
                 )
             ):

@@ -9,6 +9,9 @@ from typing import Any
 HUB_HOOK_SCRIPT_MARKERS: tuple[str, ...] = (
     "doctrine_enforcement.py",
     "doctrine_setup_gate.py",
+    "harness_stop.py",
+    "cursor-hub stop-hook",
+    "cursor_hub.harness",
 )
 
 

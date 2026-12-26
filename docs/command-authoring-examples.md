@@ -39,7 +39,7 @@ Commands that change code must end with an explicit verification step (e.g. run 
 
 **Steps:**
 
-1. Run the project’s test command (e.g. `cargo test --all-features` or `pytest`). If there is a project script (e.g. `just test`), use that.
+1. Run the project’s test command (e.g. `cargo test` or `pytest`). If there is a project script (e.g. `just test`), use that.
 2. For each failure: identify cause, make minimal code or test changes to fix it, then re-run tests.
 3. Repeat until all tests pass. Do not add new features or refactors; only fix failing tests.
 

@@ -27,8 +27,8 @@ Prefer **official guidelines** where they conflict with generic prose.
 Unless the repo agrees otherwise:
 
 - Format: `cargo fmt --all` (often after `cargo fmt --all -- --check`).
-- Lint: `cargo clippy --fix --allow-dirty --all-targets --all-features -- -D warnings`.
-- Tests: `cargo test --all-features`; add `cargo check --all-targets --all-features` / `cargo audit` when relevant.
+- Lint: `cargo clippy --all-targets -- -D warnings`.
+- Tests: `cargo test`; add `cargo check --all-targets --all-features` / `cargo audit` when relevant.
 
 Prefer project `justfile` equivalents when present.
 

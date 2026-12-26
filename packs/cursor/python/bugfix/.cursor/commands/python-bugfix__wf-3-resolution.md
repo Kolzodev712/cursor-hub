@@ -5,7 +5,7 @@
 ## Steps
 
 1. **Cite the proposal:** Reference the design log or the agreed solution and trade-offs. Implement only what was proposed; do not expand scope.
-2. **Implement:** Make the code changes. Prefer: add or adjust a failing test first (TDR), then fix so the test passes. Keep the diff minimal.
+2. **Implement:** Make the code changes. Prefer: add or adjust a failing regression test first, then fix so the test passes. Keep the diff minimal.
 3. **Verification:** Run format/lint (e.g. `black .`, `ruff check .`), type check if used, and tests (`pytest`). Fix any failures.
 4. **Summarize:** Briefly state what was changed and how verification passed.
 5. **Record in design log (mandatory):** Update the bugfix log with the final **Fix** (what shipped), any remaining **Caveats / follow-ups**, and the **Verification** outcome (tests run / checks). If no log exists, create one first: `python .cursor/tools/new_design_log.py --slug bugfix-<short-name> --kind bugfix`. Create logs only in `./.cursor/design-log/`. Do not ask — do it. **Workflow stamp:** After recording, append exactly one standalone line `[cursor-hub workflow] step=resolution` (required so the validator accepts slim logs; legacy logs with old section headings only still pass without it).

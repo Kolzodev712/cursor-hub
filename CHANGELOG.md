@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Added
+
+- **Engineering harness (delivery profile)** — Ambient delivery rule, `engineering-harness` and `design-log-methodology` skills, durable task state, project-owned verification config, deterministic check runner, source-state fingerprinting, stale-evidence detection, and a bounded stop-hook continuation path. Included in `--lang` bundles.
+- **Learning profile pack** — Optional Senior Teacher pack. Default installs no longer apply questions-only first responses.
+- **Installation manifest and uninstall** — `.cursor/cursor-hub-manifest.json` records hub version, packs, owned files, and fingerprints. `cursor-hub uninstall` removes unmodified owned files.
+- **CLI** — `cursor-hub verify`, `verify-init`, `fingerprint`, `task`, `profile`, and `stop-hook`.
+
+### Fixed
+
+- Doctrine hooks now credit JSON-encoded Read envelopes, deny malformed `gate-write` input, resolve nested working directories to the workspace root, and serialize state updates with locking and atomic writes.
+- Default Rust verification instructions no longer prescribe `cargo clippy --fix` or silent `--all-features`.
+- JS/TS and Terraform packs no longer carry Python toolchain or type-gate copy-paste.
+- Catalog, README, and usage docs now match 0.8 install, agent filenames, uninstall, and harness behaviour.
+
+### Changed
+
+- Always-applied `_shared` design-log text is shorter; present-before-writing is hub-authoring guidance rather than a target-project ambient rule.
+- Language agent filenames are unique across packs (`rust-reviewer.md`, `python-reviewer.md`, …).
+- Target `.cursor/tools/` receives only project-facing design-log helpers.
+- Empty language-root placeholder packs (`python`, `js-ts`, `terraform`) were removed. Real language packs remain under those directories.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added
@@ -153,7 +176,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation**: CATALOG.md, using-packs, cursor-primitives, authoring-guidelines, pack-versioning, feature-workflow example.
 - LICENSE (MIT), CHANGELOG.md.
 
-[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.4.0...v0.6.0
 [0.4.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.3.0...v0.4.0

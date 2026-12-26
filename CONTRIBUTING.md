@@ -28,11 +28,11 @@ Python 3.10 or newer is required (CI runs 3.10, 3.11 and 3.12). The `orchestrati
 
 | Area | Location | Notes |
 |------|----------|-------|
-| Packs | `packs/cursor/<pack>/` (language packs under `packs/cursor/<lang>/`) | Each has `pack.yml` and optionally `.cursor/rules/*.mdc`, `.cursor/commands/{pack}__{command}.md`, `.cursor/agents/*.md`. Doctrine also ships `.cursor/hooks/` and a hooks fragment. |
+| Packs | `packs/cursor/<pack>/` (language packs under `packs/cursor/<lang>/`) | Each has `pack.yml` and optionally `.cursor/rules/*.mdc`, `.cursor/commands/{pack}__{command}.md`, `.cursor/agents/*.md`. Doctrine and the engineering harness also ship `.cursor/hooks/` and a hooks fragment. |
 | Language bundles | `LANGUAGE_PACK_SETS` in `cursor_hub/installer.py` | Which packs `--lang` installs. |
 | Installer and CLI | `cursor_hub/installer.py`, `cursor_hub/cli.py`, `tools/install.py` | Merges rules/commands/agents, skills, hub tools, hooks and doctrine bootstrap into a target `.cursor/`. |
 | Doctrine setup | `cursor_hub/doctrine/` | Guided setup wizard, routing, validation. |
-| Hooks | `packs/cursor/engineering-doctrine/.cursor/hooks/`, `cursor_hub/doctrine_enforcement.py`, `cursor_hub/doctrine_setup_gate.py`, `cursor_hub/hooks_merge.py` | Write gates and `hooks.json` merging. |
+| Hooks | Doctrine scripts, `packs/cursor/engineering-harness/.cursor/hooks/harness_stop.py`, `cursor_hub/doctrine_enforcement.py`, `cursor_hub/hooks_merge.py` | Write gates, harness continuation, and `hooks.json` merging. |
 | Orchestration | `cursor_hub/orchestration/`, `skills/system-orchestration/` | Offline contracts, reducer, journal and CLI. Simulation only. |
 | Skills | `skills/<skill>/` | Installed into `.cursor/skills/` when a pack declares `skills:`. |
 | Validators and tools | `tools/` | `validate_packs.py`, `validate_doctrine_sources.py`, `new_design_log.py`, `validate_workflow_design_log.py`. |
@@ -43,7 +43,7 @@ Key invariants:
 
 - Packs **must not** ship `.cursor/design-log/` content; the installer never overwrites numbered logs (`NNN-*.md`) or bootstrapped `.cursor/doctrine/` project files.
 - Commands are named `{pack-name}__{command-name}.md`; rules need valid frontmatter with a `description`.
-- Optional packs (`engineering-doctrine`, `fault-first`, `system-orchestration`) are not part of `all` or language bundles unless documented otherwise.
+- Language bundles include `engineering-harness`. Optional packs (`learning`, `engineering-doctrine`, `fault-first`, `system-orchestration`) are not part of default language bundles unless documented otherwise.
 
 ## Choosing something to work on
 

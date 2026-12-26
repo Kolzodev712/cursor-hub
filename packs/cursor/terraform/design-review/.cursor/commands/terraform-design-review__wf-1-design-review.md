@@ -2,7 +2,7 @@
 
 Strict, critical design review. Question assumptions and produce a recommended option with risks and verification. You can use this command on its own — no requirement to run implementation or testing afterward.
 
-**After this command:** The design log is updated automatically (see Step 8). To create a new log manually, use `/design-log__create`.
+**After this command:** Record the design log for this significant review (see Step 8). To create a new log manually, use `/design-log__create`.
 
 ## Steps
 

@@ -1,3 +1,3 @@
 name: rust-testing
-description: Testing pack — TDR, deterministic tests, fixtures, add-tests-only workflow.
+description: Testing pack — regression tests first, deterministic tests, fixtures, add-tests-only workflow.
 version: "0.3.0"

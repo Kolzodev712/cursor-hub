@@ -1,98 +1,12 @@
 ---
-description: "Design log methodology: design before implement, log decisions, append results"
+description: "When a design log is required versus a lightweight completion record"
 alwaysApply: true
 ---
 
-# Design Log Methodology
+# Design records
 
-**CRITICAL — Location.** Create design log files **only** in the designated directory: `./.cursor/design-log/`. Never create `NNN-something.md` in the project root, in `design-log/` at the root, or anywhere else. If `.cursor/design-log/` does not exist, create it (and a README there) before creating the first log.
+Routine changes: keep a short completion record (objective, change summary, verification, limitations). Do not create an architectural design log for typos, one-line fixes, or obvious local edits.
 
-The project follows a design-log methodology. Logs live in `./.cursor/design-log/` as `NNN-short-name.md` (e.g. `001-risk-cache.md`).
+Significant decisions need a design log in `.cursor/design-log/`: public interfaces, architecture, concurrency, data ownership, persistence, reliability, performance-sensitive design, security, or infrastructure. Create logs with `python .cursor/tools/new_design_log.py --slug <name>`. Load the **design-log-methodology** skill for templates and approval rules.
 
-**CRITICAL — Design log numbering.**
-
-Before creating **any** new file like `NNN-something.md` in `./.cursor/design-log/`:
-
-1. **Preferred:** Run `python .cursor/tools/new_design_log.py --slug <short-name>` (from the project root). The script defaults to `.cursor/design-log/` and prints the created file path. Use that path; do not guess NNN.
-2. **Fallback:** Only if the script is unavailable (e.g. `.cursor/tools/` not installed), list the directory `./.cursor/design-log/` in this response (e.g. `ls ./.cursor/design-log` or equivalent), find all files matching `NNN-*.md`, take the maximum NNN, and use next number = max + 1 (or **001** if none exist). Then create the file with that number.
-
-**Never** use 002, 003, etc. from memory or from earlier in the chat. Prefer the helper script; otherwise always derive the number from a fresh directory listing in the same response where you create the file.
-
----
-
-## When to create a design log
-
-Create a design log for: multi-step work, multi-file changes, architectural decisions, public API changes, performance or security decisions, or when the user explicitly asks for a design/ADR.
-
-Do **not** create a design log for: trivial one-file edits (e.g. adding a single small function, one-off helper), typos, config tweaks, or obvious single-location fixes. Do not create a full ADR for "add function X in main.rs"–style requests. When in doubt, ask; if the scope is clearly small, skip the log or use a one-paragraph note elsewhere.
-
-**When a log is appropriate but the decision is small:** use a short form — Problem, Design, Verification, Implementation Results — rather than filling every section in depth.
-
----
-
-## Offering a design log
-
-When you are about to start design or implementation that **meets** the "create a design log" criteria (multi-step, multi-file, architectural, etc.) and does **not** fall under "do not create" (trivial one-file, single function, etc.), **ask the user once:** "Do you want this recorded in a design log? If yes, I'll create one (e.g. slug: my-feature)." If they say yes (or confirm), run `python .cursor/tools/new_design_log.py --slug <slug>` and fill the template; do not require them to run /design-log__create. If they say no or ignore the question, proceed without creating a log. The **/design-log__create** command remains for when the user explicitly wants to create a log without being asked (e.g. from the slash menu).
-
-Do **not** create or write a design log in your first response. Follow the Senior Teacher rule (if installed): first response = questions and challenge only. Create the design log only in a later response, after the user has answered or asked you to draft it.
-
-## Before Making Changes
-
-1. Check design logs in `./.cursor/design-log/` for existing designs and implementation notes.
-2. For new features/decisions: create a design log first, get approval, then implement.
-3. Read related design logs to understand context and constraints.
-
-## Log structure (slim templates)
-
-Design logs are a **future-reference artifact**, not a transcript. Prefer short, skimmable logs that answer: **what happened, why, what changed, and how we know**.
-
-Use one of two templates based on the work type:
-
-### A) Decision / feature log (durable)
-
-Use for: architectural decisions, cross-cutting changes, public API changes, anything with meaningful alternatives or trade-offs.
-
-- **Problem / context** — What we’re solving and why now (2–3 sentences)
-- **Decision** — What we chose
-- **Alternatives** — 1–3 bullets with why-not
-- **Consequences** — Trade-offs / caveats / operational impact
-- **Verification** — How we’ll know it’s correct (tests, checks, metrics)
-- **Implementation results** — Append after implementation: what shipped + deviations
-
-### B) Bugfix log (localized, high-signal)
-
-Use for: non-trivial bugs or bugs with a non-obvious root cause / invariant. Skip logs for trivial one-liners.
-
-- **Impact** — Who/what broke; severity
-- **Detection / repro** — How it was found; minimal reproduction if applicable
-- **Root cause** — The “why” (include what allowed it: missing invariant, boundary, lifecycle/ordering assumption, etc.)
-- **Fix** — What changed at a high level (the new invariant/guard)
-- **Caveats / follow-ups** — Remaining risks, future work
-- **Verification** — How we confirmed the fix (tests added/run, checks)
-
-**Rule of thumb:** if the diff + tests already make the “why” obvious, a design log is optional.
-
-### Workflow commands — validation stamp
-
-Commands in the design-review / implementation / testing / bugfix / *-refactor workflows run `python .cursor/tools/validate_workflow_design_log.py --step <step>` after recording. For **slim** logs, append exactly one standalone line **`[cursor-hub workflow] step=<same-as-step>`** when that workflow step completes (workflow instructions spell this out). **Legacy** logs that use only older section headings (for example **Design discussion** or **Implementation Results**) can still validate without this line.
-
-## When Implementing
-
-1. Implement in small phases; avoid bundling unrelated changes.
-2. Append the design log with **Implementation results** (what shipped + deviations + verification outcome).
-3. Keep the log short: no step-by-step narration; capture only durable facts and rationale.
-
-## When Answering Questions (in chat)
-
-1. Reference design logs by number when relevant (e.g. "See Design Log #50").
-2. Prefer concrete invariants and verification over long reasoning transcripts.
-3. Consider backward compatibility: prefer non-breaking changes.
-
-## On User Feedback
-
-1. Assess feedback type: Clarification → answer directly; Bug → fix or design log; Feature → consider design log; Implementation issue → append to existing log.
-2. Append to existing design log if: relates to in-progress work, missed constraint, implementation deviation, or refines existing design.
-3. Create new design log if: new feature, multi-component change, architectural challenge, or affects multiple design logs.
-4. Ask clarifying questions when: goal unclear, scope ambiguous, trade-offs exist, or context missing.
-5. Proceed directly when: feedback is specific and actionable, solution is straightforward, no significant trade-offs.
-6. When uncertain: state assumptions, propose options (e.g. quick fix vs proper solution), ask for preference.
+Do not treat a workflow stamp as proof that implementation is correct. Verification evidence is recorded by `cursor-hub verify`.

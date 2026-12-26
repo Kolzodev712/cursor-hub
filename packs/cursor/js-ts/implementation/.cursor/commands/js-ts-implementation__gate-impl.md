@@ -2,7 +2,7 @@
 
 IMPLEMENTATION MODE (HARD GATE). You are **NOT** allowed to write any code until the user provides **all** of the following:
 
-- The data types / interfaces (classes, dataclasses, or types) that will exist
+- The data types / interfaces (classes, types, or TypeScript interfaces) that will exist
 - The exception types or error handling approach (if relevant)
 - Function/method signatures for the feature (inputs/outputs)
 - How it wires into the system (who calls what, where it is invoked)

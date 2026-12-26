@@ -5,7 +5,7 @@ Implement from an approved design log when one exists. Cite the log; make stepwi
 ## Steps
 
 1. **Identify the design log:** Note which design log (e.g. `042-auth-refactor.md`) or log number is being implemented. If the user did not specify, ask or infer from context. If there is no log yet, you will create one when recording (step 6).
-2. **Plan phases:** Break the implementation into 3–6 small phases (e.g. "add types/interfaces", "wire API", then tests only if needed). Do not implement everything in one large edit.
+2. **Plan phases:** Break the implementation into 3–6 small phases (e.g. "add variables/outputs", "wire modules/resources", then validation only if needed). Do not implement everything in one large edit.
 3. **Tests:** Add or update tests only when (a) the design log specifies them, or (b) the behavior has non-obvious logic, edge cases, or invariants worth protecting. Do **not** add tests that only restate the implementation; such tests do not catch regressions and are noise.
 4. **Per phase:**
    - Make only the edits for that phase. Limit files changed per step where possible.
