@@ -13,7 +13,7 @@ from cursor_hub.doctrine_enforcement import (
 )
 
 from .bootstrap import ensure_task_for_write
-from .task import TaskError, load_task
+from .task import TERMINAL, TaskError, load_task
 
 OPERATIONAL_PREFIXES = (
     ".cursor/harness/tasks/",
@@ -21,6 +21,14 @@ OPERATIONAL_PREFIXES = (
     ".cursor/harness/bindings.json",
     ".cursor/harness/active.json",
 )
+CONTROL_PATHS = frozenset(
+    {
+        ".cursor/hooks.json",
+        ".cursor/cursor-hub-manifest.json",
+        ".cursor/rules/harness-ambient.mdc",
+    }
+)
+CONTROL_PREFIXES = (".cursor/hooks/",)
 
 
 def _allow() -> dict[str, Any]:
@@ -31,12 +39,35 @@ def _deny(agent: str, user: str) -> dict[str, Any]:
     return {"permission": "deny", "agent_message": agent, "user_message": user}
 
 
-def _rel(root: str, path: str) -> str:
-    abs_path = path if os.path.isabs(path) else os.path.join(root, path)
+def _inside_root(root: str, path: str) -> bool:
     try:
-        return os.path.relpath(os.path.abspath(abs_path), os.path.abspath(root)).replace("\\", "/")
+        return os.path.commonpath([os.path.abspath(root), os.path.abspath(path)]) == os.path.abspath(root)
     except ValueError:
-        return path.replace("\\", "/")
+        return False
+
+
+def _rel(root: str, path: str) -> str | None:
+    abs_path = path if os.path.isabs(path) else os.path.join(root, path)
+    abs_path = os.path.abspath(abs_path)
+    root_abs = os.path.abspath(root)
+    if not _inside_root(root_abs, abs_path):
+        return None
+    if os.path.lexists(abs_path):
+        real = os.path.realpath(abs_path)
+        if not _inside_root(root_abs, real):
+            return None
+    parent = os.path.dirname(abs_path)
+    if os.path.lexists(parent):
+        real_parent = os.path.realpath(parent)
+        if not _inside_root(root_abs, real_parent):
+            return None
+    try:
+        rel = os.path.relpath(abs_path, root_abs).replace("\\", "/")
+    except ValueError:
+        return None
+    if rel.startswith("../") or rel == "..":
+        return None
+    return rel
 
 
 def handle_write_gate(payload: dict[str, Any], cwd: str | None = None) -> dict[str, Any]:
@@ -53,8 +84,21 @@ def handle_write_gate(payload: dict[str, Any], cwd: str | None = None) -> dict[s
     paths, err = extract_write_paths(tool, tool_input)
     if err:
         return _deny(f"Harness write gate cannot classify this edit: {err}", "Harness write gate: unrecognized mutation.")
-    rels = [_rel(root, p) for p in paths]
-    if rels and all(r.startswith(".cursor/") and not r.startswith(".cursor/harness/verification.json") for r in rels):
+    rels: list[str] = []
+    for path in paths:
+        rel = _rel(root, path)
+        if rel is None:
+            return _deny(
+                f"Harness write gate rejected a path outside the project: {path}",
+                "Harness: write path escapes the project.",
+            )
+        rels.append(rel)
+    if any(r in CONTROL_PATHS or r.startswith(CONTROL_PREFIXES) for r in rels):
+        return _deny(
+            "Harness control files cannot be modified through managed write tools.",
+            "Harness: control file is protected.",
+        )
+    if rels and all(r.startswith(".cursor/") and r != ".cursor/harness/verification.json" for r in rels):
         # Installing or editing Cursor metadata is not application source.
         if not any(r.startswith(OPERATIONAL_PREFIXES) or r in OPERATIONAL_PREFIXES for r in rels):
             return _allow()
@@ -65,6 +109,11 @@ def handle_write_gate(payload: dict[str, Any], cwd: str | None = None) -> dict[s
         task = load_task(root, str(ensured["task_id"]))
     except TaskError as e:
         return _deny(str(e), "Harness: task state is invalid.")
+    if task.get("status") in TERMINAL:
+        return _deny(
+            f"Task {task['task_id']} is {task.get('status')} and cannot accept managed source edits.",
+            "Harness: terminal task cannot edit source.",
+        )
     if not task.get("authorize_writes"):
         return _deny(
             f"Task {task['task_id']} is investigation-only and does not authorize source writes.",

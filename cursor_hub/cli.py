@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 
@@ -86,9 +87,10 @@ def cmd_doctrine_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
-    from cursor_hub.hooks_merge import is_hub_owned_hook, parse_hooks_json_file, write_hooks_json
+    from cursor_hub.hooks_merge import parse_hooks_json_file, remove_pack_hooks, write_hooks_json
     from cursor_hub.install_manifest import (
         detect_local_modifications,
+        infer_owned_pack,
         load_manifest,
         manifest_path,
         resolve_owned_path,
@@ -105,14 +107,40 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         return 1
     from cursor_hub.installer import get_hub_root
 
-    migrated = migrate_manifest(target, raw, hub_root=raw.get("hub_root") or get_hub_root())
+    hub_root = raw.get("hub_root") or get_hub_root()
+    migrated = migrate_manifest(target, raw, hub_root=hub_root)
     owned = migrated["owned_files"]
+    if hub_root and os.path.isdir(str(hub_root)):
+        from cursor_hub.install_plan import collect_hub_artifact_owners
+
+        packs_root = os.path.join(str(hub_root), "packs", "cursor")
+        pack_dirs = []
+        if os.path.isdir(packs_root):
+            for dirpath, dirnames, filenames in os.walk(packs_root):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+                if "pack.yml" in filenames:
+                    pack_dirs.append(dirpath)
+        owners = collect_hub_artifact_owners(str(hub_root), pack_dirs)
+        for rel, meta in owned.items():
+            if not (meta or {}).get("pack"):
+                pack = owners.get(rel) or infer_owned_pack(rel)
+                if pack:
+                    meta["pack"] = pack
     mods = detect_local_modifications(target, {"owned_files": owned})
     modified = {m["path"] for m in mods}
     removed = 0
     skipped = 0
     unsafe = 0
-    for rel in sorted(owned):
+    pack_only = getattr(args, "pack", None)
+    remaining_owned = dict(owned)
+    file_iter = []
+    for rel, meta in sorted(owned.items()):
+        owner = (meta or {}).get("pack") or infer_owned_pack(rel)
+        if pack_only:
+            if owner != pack_only:
+                continue
+        file_iter.append(rel)
+    for rel in file_iter:
         path = resolve_owned_path(target, rel)
         if path is None:
             print(f"skip unsafe manifest path: {rel}")
@@ -125,43 +153,39 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         if args.dry_run:
             print(f"[dry-run] would remove {rel}")
             removed += 1
+            remaining_owned.pop(rel, None)
             continue
         if os.path.isfile(path) and not os.path.islink(path):
             os.remove(path)
             removed += 1
+            remaining_owned.pop(rel, None)
         elif os.path.islink(path):
             print(f"skip symlink: {rel}")
             skipped += 1
+        elif not os.path.lexists(path):
+            remaining_owned.pop(rel, None)
     hooks_path = os.path.join(target, ".cursor", "hooks.json")
     existing, err = parse_hooks_json_file(hooks_path)
     if err:
         print(f"hooks.json left unchanged: {err}")
     elif existing:
-        hooks = existing.get("hooks") or {}
-        changed = False
-        for event, entries in list(hooks.items()):
-            if not isinstance(entries, list):
-                continue
-            kept = [e for e in entries if not (isinstance(e, dict) and is_hub_owned_hook(e))]
-            if kept != entries:
-                changed = True
-            if kept:
-                hooks[event] = kept
-            else:
-                hooks.pop(event, None)
+        pack_name = getattr(args, "pack", None)
+        before_hooks = json.dumps(existing.get("hooks") or {}, sort_keys=True)
+        updated = remove_pack_hooks(existing, pack_name)
+        changed = json.dumps(updated.get("hooks") or {}, sort_keys=True) != before_hooks
         if changed:
             if args.dry_run:
                 print("[dry-run] would remove hub-owned hook entries from hooks.json")
             else:
-                if hooks:
-                    existing["hooks"] = hooks
-                    write_hooks_json(hooks_path, existing, dry_run=False)
+                if updated.get("hooks"):
+                    write_hooks_json(hooks_path, updated, dry_run=False)
                 elif os.path.isfile(hooks_path):
                     os.remove(hooks_path)
     from cursor_hub.installer import GITIGNORE_MARK_BEGIN, GITIGNORE_MARK_END
 
+    remove_gitignore = pack_only in {None, "engineering-harness"}
     gitignore = os.path.join(target, ".gitignore")
-    if os.path.isfile(gitignore):
+    if remove_gitignore and os.path.isfile(gitignore):
         with open(gitignore, encoding="utf-8") as f:
             body = f.read()
         if GITIGNORE_MARK_BEGIN in body and GITIGNORE_MARK_END in body:
@@ -175,7 +199,18 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
                     f.write(updated.lstrip("\n") if updated.strip() else "")
     for item in migrated.get("ambiguous") or []:
         print(f"preserved ambiguous path: {item.get('path')} ({item.get('reason')})")
-    if not args.dry_run and skipped == 0 and unsafe == 0 and not migrated.get("ambiguous"):
+    if pack_only and not args.dry_run:
+        remaining_packs = [name for name in list(raw.get("packs") or []) if name != pack_only]
+        raw["packs"] = remaining_packs
+        raw["owned_files"] = remaining_owned
+        versions = dict(raw.get("component_versions") or {})
+        versions.pop(pack_only, None)
+        raw["component_versions"] = versions
+        from cursor_hub.harness.io import atomic_write_json
+
+        atomic_write_json(manifest_path(target), raw)
+        print("Manifest retained for remaining packs and shared files.")
+    elif not args.dry_run and skipped == 0 and unsafe == 0 and not migrated.get("ambiguous"):
         mpath = manifest_path(target)
         if os.path.isfile(mpath):
             os.remove(mpath)
@@ -308,6 +343,10 @@ def main() -> int:
     )
     uninstall_parser.add_argument("target", nargs="?", default=".")
     uninstall_parser.add_argument("--dry-run", action="store_true")
+    uninstall_parser.add_argument(
+        "--pack",
+        help="Remove one pack's unmodified owned files and hook entries; shared files stay installed",
+    )
     uninstall_parser.set_defaults(func=cmd_uninstall)
 
     parsed = parser.parse_args()

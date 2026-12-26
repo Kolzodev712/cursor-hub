@@ -21,7 +21,8 @@ def _hub_root_from_manifest(project_root: str) -> str | None:
 
 
 def _fail(message: str) -> int:
-    print(json.dumps({"followup_message": message}))
+    print(message, file=sys.stderr)
+    print(json.dumps({}))
     return 0
 
 

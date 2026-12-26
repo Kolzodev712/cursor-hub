@@ -255,22 +255,6 @@ def start_task(
     if authorization:
         auth.update({k: bool(v) for k, v in authorization.items() if k in auth})
         writes = bool(auth["source_writes"])
-    if writes:
-        existing = write_tasks_in_worktree(root)
-        live = []
-        for other_id in existing:
-            try:
-                other = load_task(root, other_id)
-            except TaskError:
-                continue
-            if other.get("status") not in TERMINAL:
-                live.append(other_id)
-        if live:
-            raise TaskError(
-                "a write-authorized task is already active in this worktree: "
-                + ", ".join(live)
-                + ". Resume or cancel it before starting another implementation task."
-            )
     source = fingerprint_source_state(root)
     budget = dict(DEFAULT_BUDGET)
     review_needed = "optional"
@@ -308,6 +292,13 @@ def start_task(
         "task_class": task_class,
         "authorized_scope": structured_scope,
         "authorization": auth,
+        "authorization_coverage": {
+            "source_writes": "enforced by the write gate for matched write tools",
+            "allowed_paths": "enforced when the list is non-empty",
+            "protected_paths": "enforced when the list is non-empty",
+            "dependency_changes": "advisory; not enforced",
+            "external_writes": "advisory; not enforced",
+        },
         "authorize_writes": bool(writes),
         "relevant_components": [],
         "starting_fingerprint": source["fingerprint"],
@@ -349,8 +340,23 @@ def start_task(
         "history": [{"at": _now(), "status": "CREATED", "note": "task created"}],
     }
     with exclusive_lock(lock_path(root)):
+        if writes:
+            live = []
+            for other_id in write_tasks_in_worktree(root):
+                try:
+                    other = load_task(root, other_id)
+                except TaskError:
+                    continue
+                if other.get("status") not in TERMINAL:
+                    live.append(other_id)
+            if live:
+                raise TaskError(
+                    "a write-authorized task is already active in this worktree: "
+                    + ", ".join(live)
+                    + ". Resume or cancel it before starting another implementation task."
+                )
         cas_write_json(task_path(root, task["task_id"]), task, expected_version=None)
-    bind_task(root, task_id=task["task_id"], conversation_id=conversation_id, writes=bool(writes))
+        bind_task(root, task_id=task["task_id"], conversation_id=conversation_id, writes=bool(writes))
     return task
 
 
@@ -387,22 +393,15 @@ def begin_verification(root: str, task_id: str) -> dict[str, Any]:
             task["status"] = "INVESTIGATING"
             _append_history(task, "INVESTIGATING", "begin-verification")
             current = "INVESTIGATING"
-        if current in {"INVESTIGATING", "PLANNING"} and task.get("authorize_writes"):
+        if task.get("authorize_writes") and current in {"INVESTIGATING", "PLANNING", "BLOCKED"}:
             task["status"] = "IMPLEMENTING"
             _append_history(task, "IMPLEMENTING", "begin-verification")
             current = "IMPLEMENTING"
-        if current in {"IMPLEMENTING", "REPAIRING", "INVESTIGATING", "BLOCKED", "READY"}:
-            if "VERIFYING" not in TRANSITIONS.get(current, frozenset()) and current != "VERIFYING":
-                if current == "READY":
-                    task["status"] = "VERIFYING"
-                elif current == "INVESTIGATING" and not task.get("authorize_writes"):
-                    task["status"] = "VERIFYING" if "VERIFYING" in TRANSITIONS.get("IMPLEMENTING", frozenset()) else current
-            if task["status"] != "VERIFYING":
-                if task["status"] in {"IMPLEMENTING", "REPAIRING"}:
-                    task["status"] = "VERIFYING"
-                elif not task.get("authorize_writes") and task["status"] == "INVESTIGATING":
-                    pass
-            _append_history(task, str(task["status"]), "verification started")
+        if task.get("authorize_writes") and current in {"IMPLEMENTING", "REPAIRING", "READY", "NEEDS_JUDGMENT"}:
+            task["status"] = "VERIFYING"
+            _append_history(task, "VERIFYING", "verification started")
+        elif not task.get("authorize_writes") and current == "INVESTIGATING":
+            _append_history(task, "INVESTIGATING", "verification started")
         task["next_action"] = "Run required verification checks and record evidence."
 
     return mutate_task(root, task_id, apply)
@@ -486,8 +485,26 @@ def maybe_count_repair_after_source_change(root: str, task_id: str, current_fp: 
     task = load_task(root, task_id)
     last_failed = task.get("last_failed_fingerprint")
     if last_failed and last_failed != current_fp and task.get("authorize_writes"):
-        return record_repair(root, task_id, str(task.get("last_failure_signature") or "source-changed-after-failure"))
+        if task.get("last_counted_repair_fingerprint") == current_fp:
+            return task
+        updated = record_repair(root, task_id, str(task.get("last_failure_signature") or "source-changed-after-failure"))
+
+        def mark(rec: dict[str, Any]) -> None:
+            rec["last_counted_repair_fingerprint"] = current_fp
+
+        try:
+            return mutate_task(root, task_id, mark, allow_terminal=True)
+        except TaskError:
+            return updated
     return task
+
+
+REVIEW_PROVENANCE = {
+    "self_reported": "self_reported_review",
+    "manual": "recorded_manual_review",
+    "recorded_manual": "recorded_manual_review",
+    "runtime_observed": "runtime_observed_independent_review",
+}
 
 
 def record_review(
@@ -500,9 +517,10 @@ def record_review(
     provenance: str = "manual",
     independent: bool = True,
 ) -> dict[str, Any]:
-    if not independent:
+    if not independent or provenance in {"self_reported", "implementer"}:
         raise TaskError("implementer self-review cannot be recorded as an independent review")
     source = fingerprint_source_state(root)
+    level = REVIEW_PROVENANCE.get(provenance, "recorded_manual_review")
 
     def apply(task: dict[str, Any]) -> None:
         budget = task.get("execution_budget") or DEFAULT_BUDGET
@@ -536,10 +554,12 @@ def record_review(
             "source_fingerprint": source["fingerprint"],
             "reviewer": reviewer,
             "provenance": provenance,
+            "provenance_level": level,
             "outcome": outcome,
             "findings": findings or [],
             "blocking_findings": blocking,
-            "independent": True,
+            "independent": level != "self_reported_review",
+            "runtime_observed": level == "runtime_observed_independent_review",
             "acceptance_criteria": [c.get("id") for c in task.get("acceptance_criteria") or []],
         }
         task["status"] = "REVIEWING"
@@ -554,13 +574,15 @@ def record_review(
 def resolve_finding(root: str, task_id: str, finding_id: str, disposition: str, evidence: str = "") -> dict[str, Any]:
     if disposition not in {"RESOLVED", "REJECTED", "REVALIDATED"}:
         raise TaskError("finding disposition must be RESOLVED, REJECTED, or REVALIDATED")
+    if not str(evidence or "").strip():
+        raise TaskError("resolving or rejecting a finding requires a meaningful disposition and supporting evidence")
 
     def apply(task: dict[str, Any]) -> None:
         found = False
         for finding in task.get("findings") or []:
             if finding.get("id") == finding_id:
                 finding["status"] = disposition
-                finding["disposition_evidence"] = evidence
+                finding["disposition_evidence"] = evidence.strip()
                 finding["disposed_at"] = _now()
                 found = True
         if not found:
@@ -594,13 +616,104 @@ def attach_criterion_evidence(
     return mutate_task(root, task_id, apply)
 
 
-def record_judgment(root: str, task_id: str, criterion_id: str, note: str) -> dict[str, Any]:
+def record_judgment(
+    root: str,
+    task_id: str,
+    criterion_id: str,
+    note: str,
+    *,
+    authority: str = "cli_operator",
+) -> dict[str, Any]:
+    if authority.lower() in {"implementer", "agent", "model", "self"}:
+        raise TaskError("implementer judgment cannot be recorded as human acceptance evidence")
+    if not str(note or "").strip():
+        raise TaskError("judgment requires a note bound to the criterion")
+    source = fingerprint_source_state(root)
     return attach_criterion_evidence(
         root,
         task_id,
         criterion_id,
-        {"kind": "human_judgment", "note": note, "at": _now()},
+        {
+            "kind": "human_judgment",
+            "note": note.strip(),
+            "authority": authority,
+            "authority_level": "explicit_human_judgment" if authority == "human" else "recorded_cli_judgment",
+            "source_fingerprint": source["fingerprint"],
+            "at": _now(),
+        },
     )
+
+
+def define_task(
+    root: str,
+    task_id: str,
+    *,
+    acceptance: list[Any] | None = None,
+    scope: Any = None,
+    objective: str | None = None,
+    components: list[str] | None = None,
+    authorize_requirement_change: bool = False,
+) -> dict[str, Any]:
+    def apply(task: dict[str, Any]) -> None:
+        started = task.get("status") in {"IMPLEMENTING", "VERIFYING", "REPAIRING", "REVIEWING", "READY"}
+        changing = bool(acceptance or scope or objective or components)
+        if started and changing and not authorize_requirement_change:
+            raise TaskError(
+                "changing established requirements or scope after implementation requires explicit authorization"
+            )
+        if objective:
+            task["objective"] = objective.strip()
+        if acceptance:
+            existing = list(task.get("acceptance_criteria") or [])
+            start_n = len(existing)
+            extra = _normalize_criteria(acceptance, str(task.get("objective") or ""), str(task.get("task_class") or ""))
+            for i, rec in enumerate(extra, start=start_n + 1):
+                rec["id"] = f"AC-{i:03d}"
+                existing.append(rec)
+            task["acceptance_criteria"] = existing
+        if isinstance(scope, dict):
+            current = task.get("authorized_scope") if isinstance(task.get("authorized_scope"), dict) else {}
+            merged = dict(current)
+            merged.update(scope)
+            task["authorized_scope"] = merged
+        elif isinstance(scope, str) and scope.strip():
+            current = task.get("authorized_scope") if isinstance(task.get("authorized_scope"), dict) else {}
+            current["summary"] = scope.strip()
+            task["authorized_scope"] = current
+        if components:
+            task["relevant_components"] = [str(c) for c in components]
+        if changing:
+            task["readiness"] = None
+            task["acceptance"] = None
+            review = task.get("review") or {}
+            if review.get("status") not in {None, "NOT_REQUIRED"}:
+                review["status"] = "STALE"
+                task["review"] = review
+            if task.get("status") == "READY":
+                task["status"] = "VERIFYING" if task.get("authorize_writes") else "INVESTIGATING"
+            task["next_action"] = "Revalidate evidence after the requirement or scope change."
+            _append_history(task, str(task.get("status")), "task definition updated")
+
+    return mutate_task(root, task_id, apply)
+
+
+def narrow_authorization(root: str, task_id: str, *, reason: str) -> dict[str, Any]:
+    def apply(task: dict[str, Any]) -> None:
+        auth = dict(task.get("authorization") or {})
+        auth["source_writes"] = False
+        task["authorization"] = auth
+        task["authorize_writes"] = False
+        task["intent"] = "investigate" if task.get("intent") == "implement" else task.get("intent")
+        task["next_action"] = reason
+        _append_history(task, str(task.get("status")), "authorization narrowed: " + reason)
+        bind_task(
+            root,
+            task_id=task_id,
+            conversation_id=task.get("conversation_id"),
+            writes=False,
+        )
+
+    return mutate_task(root, task_id, apply)
 
 
 def _check_duration(task: dict[str, Any]) -> None:
@@ -641,12 +754,28 @@ def resume_task(root: str, task_id: str, conversation_id: str | None = None) -> 
         raise TaskError("task belongs to a different worktree")
     if task.get("status") in TERMINAL:
         raise TaskError(f"terminal task {task_id} cannot be resumed")
-    bind_task(
-        root,
-        task_id=task_id,
-        conversation_id=conversation_id or task.get("conversation_id"),
-        writes=bool(task.get("authorize_writes")),
-    )
+    with exclusive_lock(lock_path(root)):
+        if task.get("authorize_writes"):
+            live = []
+            for other_id in write_tasks_in_worktree(root):
+                if other_id == task_id:
+                    continue
+                try:
+                    other = load_task(root, other_id)
+                except TaskError:
+                    continue
+                if other.get("status") not in TERMINAL:
+                    live.append(other_id)
+            if live:
+                raise TaskError(
+                    "a write-authorized task is already active in this worktree: " + ", ".join(live)
+                )
+        bind_task(
+            root,
+            task_id=task_id,
+            conversation_id=conversation_id or task.get("conversation_id"),
+            writes=bool(task.get("authorize_writes")),
+        )
 
     def apply(rec: dict[str, Any]) -> None:
         rec["conversation_id"] = conversation_id or rec.get("conversation_id")

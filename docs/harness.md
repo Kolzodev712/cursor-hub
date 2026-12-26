@@ -31,7 +31,7 @@ cursor-hub doctor /path/to/project
 
 The installer plans destinations before writing. Ownership is recorded from actual install operations, not from a scan of `.cursor/`. `--overwrite` refreshes previously hub-owned files, including locally modified hub copies. It does not replace project-owned files. Numbered design logs and bootstrapped doctrine stay project-owned. `hooks.json` and `.gitignore` are shared configuration: the hub manages only the entries it introduced.
 
-See [migration-0.8.1.md](migration-0.8.1.md).
+See [migration-0.8.2.md](migration-0.8.2.md).
 
 ## Delivery vs learning
 
@@ -66,15 +66,29 @@ Operational state under `.cursor/harness/tasks/`, `runs/`, `bindings.json`, and 
 
 ## Start an ordinary development task
 
-Natural language is enough for ordinary work. Prompt classification is probabilistic. Where Cursor delivers `beforeSubmitPrompt` and `preToolUse`, the harness records the prompt and refuses managed source writes until durable task state exists.
+Natural language is enough for ordinary work. Prompt classification is probabilistic and conservative. Where Cursor delivers `beforeSubmitPrompt` and `preToolUse`, the harness records a conversation-scoped prompt excerpt and refuses managed source writes until durable task state exists.
+
+| Request | Writes authorized? |
+|---|---|
+| `Explain this module.` | No |
+| `How would you fix this?` | No |
+| `Review the current changes.` | No |
+| `Investigate the cause of the reconnect failure.` | No |
+| `Do not change anything.` | No |
+| `What changes would you recommend?` | No |
+| `Fix the reconnect behavior.` | Yes, after task initialization |
+| `Implement the proposed correction.` | Yes, after task initialization |
+
+A later investigation, review, explanation, or restriction prompt narrows an earlier implementation task, including follow-ups such as `Now investigate the risk engine` and `continue investigating`. A follow-up implementation prompt such as `also add tests` keeps write authority. Historical write authority is not reused for a new objective. Managed writes cannot leave the project or edit harness control files such as `hooks.json` and hook scripts.
 
 Manual equivalent:
 
 ```bash
 cursor-hub task start --objective "Fix reconnect behavior; preserve ordering" --class bug --accept "no duplicate processing"
+cursor-hub task define <task-id> --accept "Prevent duplicate message processing" --scope "src/reconnect"
 ```
 
-Mechanical work may omit `--accept`; the harness records one lightweight criterion from the objective. Other implementation classes cannot become READY without recorded acceptance criteria.
+Mechanical work may omit `--accept`; the harness records one lightweight criterion from the objective. Other implementation classes cannot become READY without recorded acceptance criteria. Automatically initialized implementation tasks receive a criterion from the recorded objective and can add more with `task define`.
 
 Intent and authorization are separate from task class:
 
@@ -96,14 +110,24 @@ cursor-hub task start --objective "Investigate lock contention" --class investig
 ```bash
 cursor-hub task list
 cursor-hub task status <task-id>
+cursor-hub task define <task-id> --accept "<criterion>"
 cursor-hub task evaluate <task-id>
 cursor-hub task evidence <task-id>
+cursor-hub task evidence <task-id> --criterion AC-001 --check <check-id>
+cursor-hub task evidence <task-id> --criterion AC-001 --judgment "<note>"
 cursor-hub task findings <task-id>
+cursor-hub task record-review <task-id> --reviewer <name> --outcome no_defects
+cursor-hub task mark-ready <task-id>
+cursor-hub task accept <task-id> --human
+cursor-hub task resume <task-id>
+cursor-hub task cancel <task-id>
 cursor-hub task report <task-id>
 cursor-hub doctor .
 ```
 
-`task evaluate` reports READY only when required checks are current, acceptance criteria have evidence or recorded judgment, required review is current, and scope was respected. `task mark-ready` and `task accept` enforce those prerequisites. Generic `task transition` cannot move a task to READY or ACCEPTED.
+`task evaluate` reports READY only when required checks are current, acceptance criteria have validated evidence or recorded judgment, required review is current, optional-review material findings are disposed, and scope was respected. Investigation, review-finding, and benchmark evidence must resolve to an artifact or recorded finding. `task mark-ready` and `task accept` enforce those prerequisites. Generic `task transition` cannot move a task to READY or ACCEPTED. `task accept --human` records explicit human acceptance. A CLI acceptance without `--human` is recorded as CLI acceptance, not as independently verified human approval.
+
+Authorization coverage: `source_writes`, `allowed_paths`, and `protected_paths` are enforced by the write gate for matched write tools. `dependency_changes` and `external_writes` are recorded and advisory; they are not enforced.
 
 ## Resume an interrupted task
 
@@ -128,7 +152,7 @@ The harness stops when:
 - material review findings remain
 - acceptance criteria lack evidence or judgment
 
-Do not weaken checks to finish. Report the recorded blocker.
+Do not weaken checks to finish. Report the recorded blocker. Resume does not reset budgets or reopen a terminal task. After a STOP outcome, inspect `cursor-hub task status` and `.cursor/harness/last_stop.json`.
 
 ## Disable or override automation
 
@@ -136,9 +160,10 @@ Do not weaken checks to finish. Report the recorded blocker.
 - Remove hub hook entries from `.cursor/hooks.json` to disable automatic bootstrap, write gating, or continuation.
 - Run slash commands manually.
 - `cursor-hub uninstall <target>` removes unmodified verified hub-owned files and hub hook entries. Ambiguous legacy paths are preserved and reported.
+- `cursor-hub uninstall --pack <name> <target>` removes that pack's unmodified owned files and hook entries. Shared files and the installation manifest remain.
 
 ## Runtime limits
 
 Documented Cursor hook fields include `conversation_id`, `workspace_roots`, `stop.followup_message`, `sessionStart.additional_context`, `beforeSubmitPrompt.continue`, and `preToolUse.permission`. In this implementation environment, `https://cursor.com/docs/agent/hooks` resolved to Agents Window / Grok Build hook documentation rather than a live Cursor editor session. Unit tests exercise the decision functions and synthetic payloads. They do not prove live editor behavior. See [harness-limitations.md](harness-limitations.md).
 
-The stop hook does not run the verification suite.
+The stop hook does not run the verification suite. Continuation uses `followup_message` only when a bounded additional action is required. READY, ACCEPTED, BLOCKED, NEEDS_JUDGMENT, CANCELLED, BUDGET_EXHAUSTED, and runtime errors stop without requesting more agent execution. Live Cursor honor of these fields is unverified; follow [live-cursor-acceptance.md](live-cursor-acceptance.md).

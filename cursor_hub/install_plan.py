@@ -8,6 +8,7 @@ from typing import Any
 from cursor_hub.hooks_merge import is_hub_owned_hook
 from cursor_hub.install_manifest import (
     LEGACY_MANIFEST_VERSIONS,
+    contained_path,
     file_sha256,
     is_safe_relative_path,
     load_manifest,
@@ -33,6 +34,7 @@ HUB_HOOK_SCRIPTS = (
     "harness_stop.py",
     "harness_bootstrap.py",
     "harness_write_gate.py",
+    "hub_write_gate.py",
 )
 
 
@@ -76,13 +78,43 @@ def _walk_files(root: str) -> list[str]:
     return out
 
 
+def _pack_name(pack_dir: str) -> str:
+    return str(read_pack_yml(pack_dir).get("name") or os.path.basename(pack_dir))
+
+
 def collect_hub_artifact_sources(
     repo_root: str,
     pack_dirs: list[str],
 ) -> dict[str, str]:
     """Map destination relative paths to hub source files for this install request."""
+    sources, _owners = collect_hub_artifacts(repo_root, pack_dirs)
+    return sources
+
+
+def collect_hub_artifact_owners(
+    repo_root: str,
+    pack_dirs: list[str],
+) -> dict[str, str]:
+    """Map destination relative paths to the pack that owns them."""
+    _sources, owners = collect_hub_artifacts(repo_root, pack_dirs)
+    return owners
+
+
+def collect_hub_artifacts(
+    repo_root: str,
+    pack_dirs: list[str],
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Map destination paths to hub sources and owning packs. Shared claims become `_shared`."""
     sources: dict[str, str] = {}
+    claims: dict[str, set[str]] = {}
+
+    def claim(rel: str, src: str, pack: str) -> None:
+        key = posix_rel(rel)
+        sources[key] = src
+        claims.setdefault(key, set()).add(pack)
+
     for pack_dir in pack_dirs:
+        pack = _pack_name(pack_dir)
         cursor = os.path.join(pack_dir, CURSOR_DIR)
         for sub in (RULES, COMMANDS, AGENTS):
             src_sub = os.path.join(cursor, sub)
@@ -91,7 +123,7 @@ def collect_hub_artifact_sources(
             for name in os.listdir(src_sub):
                 src = os.path.join(src_sub, name)
                 if os.path.isfile(src):
-                    sources[posix_rel(os.path.join(CURSOR_DIR, sub, name))] = src
+                    claim(os.path.join(CURSOR_DIR, sub, name), src, pack)
         meta = read_pack_yml(pack_dir)
         if meta.get("hooks_merge"):
             hooks_dir = os.path.join(cursor, HOOKS)
@@ -99,18 +131,18 @@ def collect_hub_artifact_sources(
                 for name in os.listdir(hooks_dir):
                     src = os.path.join(hooks_dir, name)
                     if os.path.isfile(src):
-                        sources[posix_rel(os.path.join(CURSOR_DIR, HOOKS, name))] = src
+                        claim(os.path.join(CURSOR_DIR, HOOKS, name), src, pack)
         for skill in _skill_names_with_deps(repo_root, list(meta.get("skills") or [])):
             skill_root = os.path.join(repo_root, "skills", str(skill))
             for abs_src in _walk_files(skill_root):
                 rel = os.path.relpath(abs_src, skill_root)
                 if os.path.basename(rel) == "skill-deps.json":
                     continue
-                sources[posix_rel(os.path.join(CURSOR_DIR, SKILLS, str(skill), rel))] = abs_src
+                claim(os.path.join(CURSOR_DIR, SKILLS, str(skill), rel), abs_src, pack)
     for name in PROJECT_TOOLS:
         src = os.path.join(repo_root, "tools", name)
         if os.path.isfile(src):
-            sources[posix_rel(os.path.join(CURSOR_DIR, TOOLS_DIR, name))] = src
+            claim(os.path.join(CURSOR_DIR, TOOLS_DIR, name), src, "_shared")
     if any(read_pack_yml(p).get("hooks_merge") for p in pack_dirs):
         for name in ("doctrine_enforcement.py", "doctrine_setup_gate.py"):
             src = os.path.join(repo_root, "cursor_hub", name)
@@ -118,15 +150,19 @@ def collect_hub_artifact_sources(
                 os.path.basename(p) == "engineering-doctrine" or read_pack_yml(p).get("name") == "engineering-doctrine"
                 for p in pack_dirs
             ):
-                sources[posix_rel(os.path.join(CURSOR_DIR, HOOKS, name))] = src
+                claim(os.path.join(CURSOR_DIR, HOOKS, name), src, "engineering-doctrine")
     gitignore_src = os.path.join(
         repo_root, "packs", "cursor", "engineering-harness", ".cursor", "harness.gitignore"
     )
     if any(
         (read_pack_yml(p).get("name") or os.path.basename(p)) == "engineering-harness" for p in pack_dirs
     ) and os.path.isfile(gitignore_src):
-        sources[posix_rel(os.path.join(CURSOR_DIR, "harness", ".gitignore"))] = gitignore_src
-    return sources
+        claim(os.path.join(CURSOR_DIR, "harness", ".gitignore"), gitignore_src, "engineering-harness")
+    owners = {
+        rel: (next(iter(packs)) if len(packs) == 1 else "_shared")
+        for rel, packs in claims.items()
+    }
+    return sources, owners
 
 
 def known_hub_relative_paths(repo_root: str) -> set[str]:
@@ -238,7 +274,10 @@ def classify_destination(
     src: str,
     previous_owned: dict[str, dict[str, str]],
 ) -> str:
-    dest = os.path.join(target, rel)
+    dest_resolved = contained_path(target, rel, allow_missing=True, allow_dest_symlink=False)
+    if dest_resolved is None:
+        return "unsafe_destination"
+    dest = dest_resolved
     src_hash = file_sha256(src)
     if not os.path.exists(dest):
         return "new"
@@ -274,6 +313,8 @@ def plan_install(
             action = "refresh" if overwrite else "keep"
         elif klass == "locally_modified_hub":
             action = "refresh" if overwrite else "preserve_modified"
+        elif klass == "unsafe_destination":
+            action = "reject"
         elif klass in {"project_owned", "conflict_identical"}:
             action = "conflict"
         operations.append(
@@ -304,13 +345,22 @@ def apply_plan_copies(target: str, plan: dict[str, Any], *, dry_run: bool) -> di
     modified: list[str] = []
     for op in plan["operations"]:
         rel = op["path"]
-        dest = os.path.join(target, rel)
+        dest = contained_path(target, rel, allow_missing=True, allow_dest_symlink=False)
         action = op["action"]
+        if dest is None or action == "reject":
+            skipped.append({"path": rel, "reason": "unsafe destination or symlink escape"})
+            conflicts.append({"path": rel, "reason": "unsafe_destination"})
+            continue
         if dry_run:
             print(f"[dry-run] {action}: {rel} ({op['classification']})")
             continue
         if action in {"write", "refresh"}:
             os.makedirs(os.path.dirname(dest), exist_ok=True)
+            dest = contained_path(target, rel, allow_missing=True, allow_dest_symlink=False)
+            if dest is None:
+                skipped.append({"path": rel, "reason": "unsafe destination after mkdir"})
+                conflicts.append({"path": rel, "reason": "unsafe_destination"})
+                continue
             with open(op["source"], "rb") as src_f, open(dest, "wb") as dst_f:
                 dst_f.write(src_f.read())
             if dest.endswith(".py") or dest.endswith(".sh"):
@@ -348,10 +398,13 @@ def merge_gitignore_operational(target: str, dry_run: bool) -> None:
         "# Generated by cursor-hub. Project-owned verification.json is not ignored.\n"
         "tasks/\n"
         "runs/\n"
+        "prompts/\n"
         "bindings.json\n"
         "active.json\n"
         "*.lock\n"
         "profile.json\n"
+        "last_prompt.json\n"
+        "last_stop.json\n"
     )
     if dry_run:
         print(f"[dry-run] would write {CURSOR_DIR}/harness/.gitignore")

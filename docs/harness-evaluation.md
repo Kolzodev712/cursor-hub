@@ -9,7 +9,7 @@ The question is whether the harness improves engineering outcomes versus ordinar
 | A | Ordinary Cursor with minimal project configuration |
 | B | cursor-hub 0.7.0 baseline (commit `1718ad8`) |
 | C | Refactored cursor-hub harness (0.8.0) |
-| D | Corrected cursor-hub harness (0.8.1) |
+| D | Corrected cursor-hub harness (0.8.2) |
 
 ## Scenarios
 
@@ -36,6 +36,6 @@ Task success, regression rate, human intervention count/time, false review findi
 
 ## Current evidence
 
-Live comparative agent runs have **not** been executed for 0.8.0 or 0.8.1. Do not treat the presence of fixtures or unit tests as measured productivity improvement.
+Live comparative agent runs have **not** been executed for 0.8.0, 0.8.1, or 0.8.2. Do not treat the presence of fixtures or unit tests as measured productivity improvement.
 
 Ambient instruction footprint is measured separately in the implementation report (always-applied rule bytes before vs after).

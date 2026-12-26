@@ -91,7 +91,8 @@ class InstallerDoctrineTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(cursor, "rules", "engineering-doctrine-ambient.mdc")))
         self.assertTrue(os.path.isfile(os.path.join(cursor, "skills", "engineering-doctrine", "SKILL.md")))
         self.assertTrue(os.path.isfile(os.path.join(cursor, "hooks", "doctrine_enforcement.py")))
-        hooks = json.load(open(os.path.join(cursor, "hooks.json"), encoding="utf-8"))
+        with open(os.path.join(cursor, "hooks.json"), encoding="utf-8") as f:
+            hooks = json.load(f)
         self.assertIn("preToolUse", hooks.get("hooks", {}))
         self.assertTrue(os.path.isfile(os.path.join(cursor, "doctrine", "objectives.md")))
         self.assertTrue(os.path.isfile(os.path.join(cursor, "doctrine", "components.json")))
@@ -128,12 +129,14 @@ class InstallerDoctrineTests(unittest.TestCase):
         with open(os.path.join(cursor, "hooks.json"), "w", encoding="utf-8") as f:
             json.dump(existing, f)
         self._install(twice=True)
-        merged = json.load(open(os.path.join(cursor, "hooks.json"), encoding="utf-8"))
+        with open(os.path.join(cursor, "hooks.json"), encoding="utf-8") as f:
+            merged = json.load(f)
         self.assertEqual(len(merged["hooks"]["beforeShellExecution"]), 1)
         pre = merged["hooks"]["preToolUse"]
         self.assertEqual(len(pre), 1)
         self._install(twice=True)
-        merged2 = json.load(open(os.path.join(cursor, "hooks.json"), encoding="utf-8"))
+        with open(os.path.join(cursor, "hooks.json"), encoding="utf-8") as f:
+            merged2 = json.load(f)
         self.assertEqual(len(merged2["hooks"]["preToolUse"]), 1)
 
     def test_rust_lang_install_without_doctrine_by_default(self) -> None:

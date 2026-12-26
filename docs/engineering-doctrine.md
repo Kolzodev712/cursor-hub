@@ -67,7 +67,7 @@ Optional: add to an existing language install — doctrine is **not** part of `-
 The installer:
 
 - Merges the **engineering-doctrine** rule and hook scripts
-- **Merges** `hooks.json` (refreshes **hub-owned** entries by script name; preserves unrelated user hooks; **fails** if existing `hooks.json` is invalid JSON)
+- **Merges** `hooks.json` (refreshes only this pack's hook entries; preserves engineering-harness hooks and unrelated user hooks; composes doctrine and harness write gates when both packs are installed; **fails** if existing `hooks.json` is invalid JSON)
 - Installs the **engineering-doctrine** skill under `.cursor/skills/`
 - **Bootstraps** missing files under `.cursor/doctrine/` only (never overwrites project content, including with `--overwrite`)
 - On an **interactive** terminal, runs **guided repository setup** when project doctrine is not yet valid (resume anytime with `cursor-hub doctrine setup .`)
@@ -149,7 +149,7 @@ Before adding harness features, run the **one-component** A/B procedure and scor
 |----------|-----------|
 | Hub rules/commands/agents | Hub-managed; `--overwrite` refreshes on collision |
 | Hub hook scripts | Hub-managed; refreshed on doctrine install |
-| `hooks.json` | **Merged** — user entries kept; hub entries (`doctrine_enforcement.py`, `doctrine_setup_gate.py`, and `harness_stop.py` when the harness pack is installed) refreshed on reinstall |
+| `hooks.json` | **Merged** — user entries kept; each pack refreshes only its own hook entries. When both doctrine and harness write gates are present, they are composed through `hub_write_gate.py`. |
 | `.cursor/doctrine/*` (after bootstrap) | **Project-managed** — never overwritten by install |
 | `.cursor/skills/*` | Hub files added/updated with `--overwrite`; existing files skipped otherwise |
 | Design logs `NNN-*.md` | **Project-managed** (unchanged) |

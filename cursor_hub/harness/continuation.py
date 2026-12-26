@@ -7,6 +7,7 @@ from typing import Any
 
 from .config import ConfigError, load_verification_config, required_checks_for, review_requirement
 from .fingerprint import fingerprint_source_state
+from .io import atomic_write_json
 from .task import (
     DEFAULT_BUDGET,
     TERMINAL,
@@ -17,6 +18,7 @@ from .task import (
     record_failure_signature,
     record_verification_invocation,
     maybe_count_repair_after_source_change,
+    _check_duration,
 )
 from .verify import load_recorded_results, run_verification
 
@@ -70,6 +72,13 @@ def _review_blocks(task: dict[str, Any], current_fp: str) -> str | None:
     if review.get("source_fingerprint") and review.get("source_fingerprint") != current_fp:
         if required or status not in {"NOT_REQUIRED", None}:
             return "review is stale relative to current source"
+    blocking = [
+        f
+        for f in (task.get("findings") or [])
+        if f.get("status") == "OPEN" and str(f.get("severity") or "").lower() in {"material", "blocking", "blocker"}
+    ]
+    if blocking:
+        return "unresolved blocking findings: " + ", ".join(str(f.get("id")) for f in blocking)
     if not required:
         return None
     if status in {"PENDING", "IN_PROGRESS", "NOT_REQUIRED", None, ""}:
@@ -78,43 +87,126 @@ def _review_blocks(task: dict[str, Any], current_fp: str) -> str | None:
         return "review is stale relative to current source"
     if status == "CHANGES_REQUIRED":
         return "independent review requires changes"
-    blocking = [
-        f
-        for f in (task.get("findings") or [])
-        if f.get("status") == "OPEN" and str(f.get("severity") or "").lower() in {"material", "blocking", "blocker"}
-    ]
-    if blocking:
-        return "unresolved blocking findings: " + ", ".join(str(f.get("id")) for f in blocking)
     if status != "COMPLETED":
         return "required independent review is not current"
     if not review.get("independent"):
         return "recorded review is not an independent review"
+    if review.get("provenance_level") == "self_reported_review":
+        return "self-reported review cannot satisfy a required independent review"
     return None
 
 
-def _criterion_status(task: dict[str, Any], criterion: dict[str, Any], results: dict[str, Any], current_fp: str) -> str:
+def _investigation_artifact_allowed(rel: str, task_id: str) -> bool:
+    if not rel or rel.startswith("../") or rel == "..":
+        return False
+    blocked = {
+        ".cursor/harness/verification.json",
+        ".cursor/harness/.gitignore",
+        ".cursor/harness/bindings.json",
+        ".cursor/harness/active.json",
+        ".cursor/harness/profile.json",
+        ".cursor/harness/last_stop.json",
+        ".cursor/harness/last_prompt.json",
+        ".cursor/design-log/README.md",
+    }
+    if rel in blocked or rel.startswith(".cursor/harness/prompts/") or rel.startswith(".cursor/harness/runs/"):
+        return False
+    if rel.startswith(".cursor/harness/tasks/") and task_id and f"/{task_id}" in rel:
+        return True
+    if rel.startswith(".cursor/harness/") and rel.endswith((".md", ".txt", ".json")):
+        return True
+    name = rel.rsplit("/", 1)[-1]
+    return rel.startswith(".cursor/design-log/") and bool(re.match(r"^\d{3}-.+\.md$", name))
+
+
+def _artifact_path(root: str, rel: str) -> str | None:
+    if not rel or os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+        return None
+    path = os.path.abspath(os.path.join(root, rel))
+    try:
+        if os.path.commonpath([os.path.abspath(root), path]) != os.path.abspath(root):
+            return None
+    except ValueError:
+        return None
+    return path if os.path.isfile(path) else None
+
+
+def _evidence_valid(
+    root: str,
+    task: dict[str, Any],
+    item: dict[str, Any],
+    results: dict[str, Any],
+    current_fp: str,
+) -> bool:
+    kind = item.get("kind")
+    if kind in {"check", "regression_test", "integration_test"}:
+        rec = results.get(str(item.get("check_id") or ""))
+        return bool(
+            rec
+            and rec.get("task_id") == task.get("task_id")
+            and rec.get("classification") == "PASSED"
+            and rec.get("source_fingerprint") == current_fp
+        )
+    if kind == "investigation_result":
+        rel = str(item.get("artifact") or item.get("path") or "").replace("\\", "/")
+        if not _investigation_artifact_allowed(rel, str(task.get("task_id") or "")):
+            return False
+        artifact = _artifact_path(root, rel)
+        return bool(artifact)
+    if kind == "review_finding":
+        finding_id = str(item.get("finding_id") or item.get("id") or "")
+        return any(str(f.get("id")) == finding_id for f in (task.get("findings") or []))
+    if kind == "benchmark":
+        artifact = _artifact_path(root, str(item.get("artifact") or item.get("path") or ""))
+        if not artifact:
+            return False
+        try:
+            import json
+
+            with open(artifact, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        required = ("baseline", "current", "workload", "source_fingerprint")
+        if any(k not in data or data.get(k) in {None, ""} for k in required):
+            return False
+        return data.get("source_fingerprint") == current_fp
+    if kind in {"human_judgment", "model_assessment", "reviewer_judgment"}:
+        if not str(item.get("note") or "").strip():
+            return False
+        return item.get("source_fingerprint") == current_fp
+    return False
+
+
+def _criterion_status(
+    root: str,
+    task: dict[str, Any],
+    criterion: dict[str, Any],
+    results: dict[str, Any],
+    current_fp: str,
+) -> str:
     evidence = list(criterion.get("evidence") or [])
-    if any(e.get("kind") == "human_judgment" for e in evidence):
-        return "JUDGED"
+    judged = False
     kinds_ok = 0
     for item in evidence:
-        kind = item.get("kind")
-        if kind in {"check", "regression_test", "integration_test"}:
-            rec = results.get(str(item.get("check_id") or ""))
-            if rec and rec.get("classification") == "PASSED" and rec.get("source_fingerprint") == current_fp:
-                kinds_ok += 1
-        elif kind in {"investigation_result", "review_finding", "benchmark"}:
+        if not _evidence_valid(root, task, item, results, current_fp):
+            continue
+        if item.get("kind") in {"human_judgment", "model_assessment", "reviewer_judgment"}:
+            judged = True
+        else:
             kinds_ok += 1
     if criterion.get("relevance") == "mechanical_checks":
-        required = True
-        # Mechanical criteria are satisfied by current passing required checks, recorded separately.
-        return "SATISFIED_BY_CHECKS" if required else "UNVERIFIED"
+        return "SATISFIED_BY_CHECKS"
+    if judged:
+        return "JUDGED"
     if kinds_ok:
         return "EVIDENCED"
     return "UNVERIFIED"
 
 
-def evaluate_task(root: str, task_id: str) -> dict[str, Any]:
+def evaluate_task(root: str, task_id: str, *, persist: bool = True) -> dict[str, Any]:
     task = load_task(root, task_id)
     source = fingerprint_source_state(root)
     current_fp = str(source["fingerprint"])
@@ -154,7 +246,7 @@ def evaluate_task(root: str, task_id: str) -> dict[str, Any]:
     criteria = []
     unverified_required = []
     for criterion in task.get("acceptance_criteria") or []:
-        status = _criterion_status(task, criterion, results, current_fp)
+        status = _criterion_status(root, task, criterion, results, current_fp)
         if status == "SATISFIED_BY_CHECKS" and not (missing or stale or failed or blocked or mutated):
             status = "EVIDENCED"
         criterion = dict(criterion)
@@ -252,11 +344,12 @@ def evaluate_task(root: str, task_id: str) -> dict[str, Any]:
             )
             rec["next_action"] = "Revalidate stale readiness before acceptance."
 
-    try:
-        mutate_task(root, task_id, apply, allow_terminal=True)
-    except TaskError:
-        pass
-    report["status"] = load_task(root, task_id).get("status")
+    if persist:
+        try:
+            mutate_task(root, task_id, apply, allow_terminal=True)
+        except TaskError:
+            pass
+        report["status"] = load_task(root, task_id).get("status")
     return report
 
 
@@ -264,13 +357,17 @@ def mark_ready(root: str, task_id: str) -> dict[str, Any]:
     report = evaluate_task(root, task_id)
     if report["outcome"] != "READY":
         raise TaskError("cannot mark READY: " + "; ".join(report.get("reasons") or [report["outcome"]]))
+    expected_fp = report["source_fingerprint"]
 
     def apply(task: dict[str, Any]) -> None:
+        fresh = evaluate_task(root, task_id, persist=False)
+        if fresh["outcome"] != "READY" or fresh.get("source_fingerprint") != expected_fp:
+            raise TaskError("cannot mark READY: evaluation changed before the transition")
         task["status"] = "READY"
         task["readiness"] = {
-            "source_fingerprint": report["source_fingerprint"],
+            "source_fingerprint": fresh["source_fingerprint"],
             "outcome": "READY",
-            "required_checks": report["required_checks"],
+            "required_checks": fresh["required_checks"],
         }
         task["next_action"] = "Await authorized acceptance of the current evidence."
         task["history"].append({"at": task.get("updated_at"), "status": "READY", "note": "prerequisites satisfied"})
@@ -279,7 +376,9 @@ def mark_ready(root: str, task_id: str) -> dict[str, Any]:
     return evaluate_task(root, task_id)
 
 
-def accept_task(root: str, task_id: str, *, authority: str = "cli") -> dict[str, Any]:
+def accept_task(root: str, task_id: str, *, authority: str = "cli", human: bool = False) -> dict[str, Any]:
+    if str(authority).lower() in {"implementer", "agent", "model", "self"}:
+        raise TaskError("implementer judgment cannot be recorded as human acceptance")
     report = evaluate_task(root, task_id)
     task = load_task(root, task_id)
     if task.get("status") != "READY":
@@ -289,13 +388,19 @@ def accept_task(root: str, task_id: str, *, authority: str = "cli") -> dict[str,
         raise TaskError("acceptance rejected: readiness is stale")
     if report["outcome"] != "READY":
         raise TaskError("acceptance rejected: " + "; ".join(report.get("reasons") or []))
+    level = "explicit_human_acceptance" if human or authority == "human" else "recorded_cli_acceptance"
+    expected_fp = report["source_fingerprint"]
 
     def apply(rec: dict[str, Any]) -> None:
+        fresh = evaluate_task(root, task_id, persist=False)
+        if rec.get("status") != "READY" or fresh["outcome"] != "READY" or fresh.get("source_fingerprint") != expected_fp:
+            raise TaskError("acceptance rejected: evaluation changed before the transition")
         record = {
             "authority": authority,
-            "source_fingerprint": report["source_fingerprint"],
-            "required_checks": report["required_checks"],
-            "acceptance_criteria": report["acceptance_criteria"],
+            "authority_level": level,
+            "source_fingerprint": fresh["source_fingerprint"],
+            "required_checks": fresh["required_checks"],
+            "acceptance_criteria": fresh["acceptance_criteria"],
         }
         rec["status"] = "ACCEPTED"
         rec["acceptance"] = record
@@ -343,32 +448,41 @@ def failure_signature(result: dict[str, Any], source_fp: str) -> str:
     return ";".join(parts)
 
 
+def _stop(root: str, task_id: str | None, reason: str, next_action: str = "") -> dict[str, Any]:
+    payload = {
+        "action": "STOP",
+        "task_id": task_id,
+        "reason": reason,
+        "next_action": next_action,
+    }
+    try:
+        os.makedirs(os.path.join(root, ".cursor", "harness"), exist_ok=True)
+        atomic_write_json(os.path.join(root, ".cursor", "harness", "last_stop.json"), payload)
+    except OSError:
+        pass
+    return {}
+
+
 def continuation_decision(root: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Return stop-hook JSON. Never runs expensive verification itself."""
+    """Return stop-hook JSON. CONTINUE uses followup_message; STOP returns {}."""
     status = str(payload.get("status") or "")
     if status in {"aborted"}:
         return {}
     if status == "error":
-        return {
-            "followup_message": "Harness stop-hook: the agent loop reported an error. Inspect the failure before continuing."
-        }
+        return _stop(root, None, "agent loop error", "Inspect the failure before continuing.")
     loop_count = int(payload.get("loop_count") or 0)
     conversation_id = payload.get("conversation_id")
     conv = str(conversation_id) if conversation_id else None
     task_id = get_active_task_id(root, conv)
     if not task_id:
-        if conv:
-            return {}
         return {}
     try:
         task = load_task(root, task_id)
     except Exception as e:
-        return {"followup_message": f"Harness stop-hook: active task could not be loaded ({e})."}
-    if task.get("status") in TERMINAL | {"BLOCKED"}:
+        return _stop(root, task_id, f"active task could not be loaded ({e})")
+    if task.get("status") in TERMINAL | {"BLOCKED", "READY", "ACCEPTED", "NEEDS_JUDGMENT"}:
         reason = (task.get("blocker") or {}).get("reason") or task.get("status")
-        return {
-            "followup_message": f"Stop: task {task_id} is {task.get('status')} ({reason}). {task.get('next_action') or ''}".strip()
-        }
+        return _stop(root, task_id, str(reason), str(task.get("next_action") or ""))
     budget = task.get("execution_budget") or DEFAULT_BUDGET
     max_cont = int(budget.get("max_continuations", 5))
     durable = int(task.get("continuation_count") or 0)
@@ -377,42 +491,60 @@ def continuation_decision(root: str, payload: dict[str, Any]) -> dict[str, Any]:
             rec["status"] = "BUDGET_EXHAUSTED"
             rec["blocker"] = {"reason": "continuation budget exhausted", "continuation_count": durable}
             rec["next_action"] = "Stop: continuation budget exhausted."
+            from .bindings import release_task
+
+            release_task(root, task_id)
 
         try:
             mutate_task(root, task_id, exhaust)
         except TaskError:
             pass
-        return {
-            "followup_message": (
-                f"Stop: continuation budget exhausted for task {task_id} "
-                f"(durable={durable}, loop_count={loop_count})."
-            )
-        }
+        return _stop(root, task_id, "continuation budget exhausted")
+    probe = dict(task)
+    _check_duration(probe)
+    if probe.get("status") == "BUDGET_EXHAUSTED":
+        def exhaust_duration(rec: dict[str, Any]) -> None:
+            rec["status"] = "BUDGET_EXHAUSTED"
+            rec["blocker"] = probe.get("blocker")
+            rec["next_action"] = probe.get("next_action")
+
+        try:
+            mutate_task(root, task_id, exhaust_duration)
+        except TaskError:
+            pass
+        return _stop(root, task_id, "task duration budget exhausted")
     report = evaluate_task(root, task_id)
-    if report["outcome"] == "READY":
+    if report["outcome"] in {"READY", "ACCEPTED"}:
         try:
             maybe_mark_ready(root, task_id)
         except TaskError:
             pass
-        return {}
+        return _stop(root, task_id, str(report["outcome"]), "Await authorized acceptance.")
     if report["outcome"] == "NEEDS_JUDGMENT":
-        return {
-            "followup_message": (
-                f"Task {task_id} needs judgment: " + "; ".join(report.get("reasons") or [])
-            )
-        }
-    if report["outcome"] == "BLOCKED":
-        return {
-            "followup_message": (
-                f"Stop: task {task_id} is blocked ({'; '.join(report.get('reasons') or [])}). "
-                "Do not treat this as an application repair until the cause is established."
-            )
-        }
+        def need(rec: dict[str, Any]) -> None:
+            rec["status"] = "NEEDS_JUDGMENT"
+            rec["next_action"] = "Record judgment or evidence for: " + "; ".join(report.get("reasons") or [])
+
+        try:
+            mutate_task(root, task_id, need)
+        except TaskError:
+            pass
+        return _stop(root, task_id, "NEEDS_JUDGMENT", "; ".join(report.get("reasons") or []))
+    if report["outcome"] in {"BLOCKED", "CANCELLED", "BUDGET_EXHAUSTED"}:
+        return _stop(root, task_id, str(report["outcome"]), "; ".join(report.get("reasons") or []))
 
     def bump(rec: dict[str, Any]) -> None:
-        rec["continuation_count"] = int(rec.get("continuation_count") or 0) + 1
+        current = int(rec.get("continuation_count") or 0)
+        if current >= max_cont:
+            rec["status"] = "BUDGET_EXHAUSTED"
+            rec["blocker"] = {"reason": "continuation budget exhausted", "continuation_count": current}
+            rec["next_action"] = "Stop: continuation budget exhausted."
+            return
+        rec["continuation_count"] = current + 1
 
-    mutate_task(root, task_id, bump)
+    updated = mutate_task(root, task_id, bump)
+    if updated.get("status") == "BUDGET_EXHAUSTED":
+        return _stop(root, task_id, "continuation budget exhausted")
     reasons = report.get("reasons") or ["required evidence is missing"]
     missing = report.get("missing") or []
     stale = report.get("stale") or []
@@ -439,9 +571,12 @@ def run_task_verification(
     level: str = "completion",
     check_ids: list[str] | None = None,
 ) -> dict[str, Any]:
+    from .task import begin_verification
+
     task = load_task(root, task_id)
     current_fp = str(fingerprint_source_state(root)["fingerprint"])
     maybe_count_repair_after_source_change(root, task_id, current_fp)
+    begin_verification(root, task_id)
     record_verification_invocation(root, task_id)
     task = load_task(root, task_id)
     if task.get("status") == "BUDGET_EXHAUSTED":

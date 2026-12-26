@@ -105,6 +105,32 @@ def run_doctor(root: str) -> dict[str, Any]:
         report["RUNTIME"]["hook_configuration"] = _item("WARNING", "hooks.json absent")
     else:
         report["RUNTIME"]["hook_configuration"] = _item("PASS", "hooks.json parses")
+        pre = [e for e in ((hooks.get("hooks") or {}).get("preToolUse") or []) if isinstance(e, dict)]
+        commands = [str(e.get("command") or "") for e in pre]
+        doctrine_script = os.path.isfile(os.path.join(root, ".cursor", "hooks", "doctrine_enforcement.py"))
+        harness_script = os.path.isfile(os.path.join(root, ".cursor", "hooks", "harness_write_gate.py"))
+        composer_script = os.path.isfile(os.path.join(root, ".cursor", "hooks", "hub_write_gate.py"))
+        if doctrine_script and harness_script:
+            composer_registered = any("hub_write_gate.py" in c for c in commands)
+            both_registered = any("doctrine_enforcement.py gate-write" in c for c in commands) and any(
+                "harness_write_gate.py" in c for c in commands
+            )
+            if composer_registered and not composer_script:
+                report["RUNTIME"]["write_gate_composition"] = _item(
+                    "FAIL", "hub_write_gate.py is registered but the composer script is missing"
+                )
+            else:
+                composed = (composer_registered and composer_script) or both_registered
+                report["RUNTIME"]["write_gate_composition"] = _item(
+                    "PASS" if composed else "FAIL",
+                    "doctrine and harness write gates composed" if composed else "one write gate is missing from hooks.json",
+                )
+        elif harness_script:
+            present = any("harness_write_gate.py" in c or "hub_write_gate.py" in c for c in commands)
+            report["RUNTIME"]["write_gate_composition"] = _item(
+                "PASS" if present else "FAIL",
+                "harness write gate registered" if present else "harness_write_gate.py is installed but not registered",
+            )
     report["RUNTIME"]["known_cursor_compatibility"] = _item(
         "UNVERIFIED",
         "documented Cursor/Agents Window hook fields; live runtime not verified by doctor",
@@ -118,7 +144,8 @@ def run_doctor(root: str) -> dict[str, Any]:
     profile = "delivery"
     if os.path.isfile(profile_path):
         try:
-            profile = str(json.load(open(profile_path, encoding="utf-8")).get("profile") or "delivery")
+            with open(profile_path, encoding="utf-8") as f:
+                profile = str(json.load(f).get("profile") or "delivery")
         except (OSError, ValueError):
             profile = "invalid"
     report["PROJECT"]["active_profile"] = _item("PASS" if profile in {"delivery", "learning"} else "FAIL", profile)

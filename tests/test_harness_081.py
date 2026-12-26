@@ -112,7 +112,8 @@ class InstallSafetyTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.target, ".cursor", "rules", "company-policy.mdc")))
         self.assertTrue(os.path.isfile(os.path.join(self.target, ".cursor", "agents", "custom-reviewer.md")))
         self.assertTrue(os.path.isfile(os.path.join(self.target, ".cursor", "hooks", "custom-security-hook.py")))
-        hooks = json.load(open(os.path.join(self.target, ".cursor", "hooks.json"), encoding="utf-8"))
+        with open(os.path.join(self.target, ".cursor", "hooks.json"), encoding="utf-8") as f:
+            hooks = json.load(f)
         commands = [e.get("command") for e in hooks["hooks"].get("beforeShellExecution", [])]
         self.assertIn(".cursor/hooks/custom-security-hook.py", commands)
         stop_cmds = [e.get("command") for e in hooks.get("hooks", {}).get("stop", [])]
@@ -155,10 +156,13 @@ class InstallSafetyTests(unittest.TestCase):
         )
         # Force legacy version marker.
         path = os.path.join(self.target, ".cursor", "cursor-hub-manifest.json")
-        data = json.load(open(path, encoding="utf-8"))
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
         data["manifest_version"] = 1
-        json.dump(data, open(path, "w", encoding="utf-8"))
-        migrated = migrate_manifest(self.target, json.load(open(path, encoding="utf-8")), hub_root=_REPO_ROOT)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        with open(path, encoding="utf-8") as f:
+            migrated = migrate_manifest(self.target, json.load(f), hub_root=_REPO_ROOT)
         self.assertTrue(any(i["path"] == ".cursor/rules/company-policy.mdc" for i in migrated["ambiguous"]))
         ns = type("A", (), {"target": self.target, "dry_run": False})()
         cmd_uninstall(ns)
@@ -481,7 +485,7 @@ class BudgetHookAndBootstrapTests(unittest.TestCase):
         first = continuation_decision(self.tmp, {"status": "completed", "loop_count": 0, "conversation_id": "conv-1"})
         self.assertIn("followup_message", first)
         second = continuation_decision(self.tmp, {"status": "completed", "loop_count": 0, "conversation_id": "conv-1"})
-        self.assertIn("Stop:", second.get("followup_message", ""))
+        self.assertEqual(second, {})
         loaded = load_task(self.tmp, task["task_id"])
         self.assertEqual(loaded["status"], "BUDGET_EXHAUSTED")
 
@@ -583,8 +587,8 @@ class ProfileDoctorTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0)
             payload = json.loads(proc.stdout)
-            self.assertIn("followup_message", payload)
-            self.assertNotEqual(payload, {})
+            self.assertEqual(payload, {})
+            self.assertIn("hub checkout is unavailable", proc.stderr)
         finally:
             shutil.rmtree(target, ignore_errors=True)
 

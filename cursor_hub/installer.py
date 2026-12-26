@@ -10,15 +10,14 @@ import shutil
 import sys
 
 from cursor_hub.hooks_merge import (
-    load_hooks_json,
     merge_hooks_json,
     parse_hooks_json_file,
     write_hooks_json,
 )
+from cursor_hub.install_plan import collect_hub_artifact_owners
 from cursor_hub.pack_yml import read_pack_yml
 
 PACKS_ROOT = "packs"
-SKILLS_ROOT = "skills"
 CURSOR_DIR = ".cursor"
 PACK_YML = "pack.yml"
 RULES = "rules"
@@ -86,10 +85,6 @@ ALL_TERRAFORM_PACKS = [
     "documentation",
     "security",
 ]
-PROJECT_TOOLS = (
-    "new_design_log.py",
-    "validate_workflow_design_log.py",
-)
 LANGUAGE_PACK_SETS: dict[str, list[str]] = {
     "rust": ALL_RUST_PACKS,
     "python": ALL_PYTHON_PACKS,
@@ -178,74 +173,6 @@ def get_pack_dirs(repo_root: str, pack_names: list[str]) -> list[str]:
     return out
 
 
-def merge_cursor_dir(src: str, dst: str, overwrite: bool, dry_run: bool) -> tuple[int, int, int]:
-    """Copy rules, commands, and agents from src/.cursor/{rules,commands,agents} into dst.
-
-    Never reads or writes dst .cursor/design-log/ — project design logs stay untouched.
-    """
-    src_cursor = os.path.join(src, CURSOR_DIR)
-    r, c, a = 0, 0, 0
-    if not os.path.isdir(src_cursor):
-        return (r, c, a)
-    for sub in CURSOR_SUBDIRS_MERGED_FROM_PACKS:
-        src_sub = os.path.join(src_cursor, sub)
-        if not os.path.isdir(src_sub):
-            continue
-        dst_sub = os.path.join(dst, CURSOR_DIR, sub)
-        if dry_run:
-            for name in os.listdir(src_sub):
-                f = os.path.join(src_sub, name)
-                if os.path.isfile(f):
-                    print(f"[dry-run] would add {os.path.join(CURSOR_DIR, sub, name)}")
-            continue
-        os.makedirs(dst_sub, exist_ok=True)
-        for name in os.listdir(src_sub):
-            src_file = os.path.join(src_sub, name)
-            if not os.path.isfile(src_file):
-                continue
-            dst_file = os.path.join(dst_sub, name)
-            if overwrite or not os.path.exists(dst_file):
-                shutil.copy2(src_file, dst_file)
-                if sub == RULES:
-                    r += 1
-                elif sub == COMMANDS:
-                    c += 1
-                else:
-                    a += 1
-    return (r, c, a)
-
-
-def merge_hooks_dir(
-    src_pack: str,
-    target: str,
-    overwrite: bool,
-    dry_run: bool,
-) -> int:
-    """Copy pack `.cursor/hooks/` scripts into target; return count added/refreshed."""
-    src_hooks = os.path.join(src_pack, CURSOR_DIR, HOOKS)
-    if not os.path.isdir(src_hooks):
-        return 0
-    dst_hooks = os.path.join(target, CURSOR_DIR, HOOKS)
-    n = 0
-    for name in os.listdir(src_hooks):
-        src_file = os.path.join(src_hooks, name)
-        if not os.path.isfile(src_file):
-            continue
-        dst_file = os.path.join(dst_hooks, name)
-        if dry_run:
-            print(f"[dry-run] would add {os.path.join(CURSOR_DIR, HOOKS, name)}")
-            n += 1
-            continue
-        os.makedirs(dst_hooks, exist_ok=True)
-        if overwrite or not os.path.exists(dst_file):
-            shutil.copy2(src_file, dst_file)
-            if name.endswith(".py") or name.endswith(".sh"):
-                try:
-                    os.chmod(dst_file, os.stat(dst_file).st_mode | 0o111)
-                except OSError:
-                    pass
-            n += 1
-    return n
 
 
 def merge_hooks_json_from_pack(
@@ -271,76 +198,36 @@ def merge_hooks_json_from_pack(
     existing, hooks_err = parse_hooks_json_file(dst)
     if hooks_err:
         return False, hooks_err
-    merged = merge_hooks_json(existing, fragment)
+    pack_name = str(read_pack_yml(pack_dir).get("name") or os.path.basename(pack_dir))
+    merged = merge_hooks_json(existing, fragment, pack_name=pack_name)
     write_hooks_json(dst, merged, dry_run)
+    composer_src = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "packs",
+        "cursor",
+        "engineering-harness",
+        ".cursor",
+        "hooks",
+        "hub_write_gate.py",
+    )
+    # When both write gates are installed, persist the composer script.
+    commands = [
+        str(e.get("command") or "")
+        for e in ((merged.get("hooks") or {}).get("preToolUse") or [])
+        if isinstance(e, dict)
+    ]
+    if any("hub_write_gate.py" in c for c in commands) and os.path.isfile(composer_src) and not dry_run:
+        dst_hook = os.path.join(target, CURSOR_DIR, HOOKS, "hub_write_gate.py")
+        os.makedirs(os.path.dirname(dst_hook), exist_ok=True)
+        with open(composer_src, "rb") as src_f, open(dst_hook, "wb") as dst_f:
+            dst_f.write(src_f.read())
+        try:
+            os.chmod(dst_hook, os.stat(dst_hook).st_mode | 0o111)
+        except OSError:
+            pass
     return True, None
 
 
-def copy_skill_tree(
-    repo_root: str,
-    skill_name: str,
-    target: str,
-    overwrite: bool,
-    dry_run: bool,
-    *,
-    _installing: set[str] | None = None,
-) -> tuple[int, list[str]]:
-    """Install skill and nested skill dependencies from skills/<name>/skill-deps.json."""
-    installing = _installing if _installing is not None else set()
-    if skill_name in installing:
-        return 0, []
-    installing.add(skill_name)
-    src = os.path.join(repo_root, SKILLS_ROOT, skill_name)
-    if not os.path.isdir(src):
-        raise FileNotFoundError(f"Skill not found: {skill_name} (expected {src})")
-    deps: list[str] = []
-    deps_file = os.path.join(src, "skill-deps.json")
-    if os.path.isfile(deps_file):
-        try:
-            with open(deps_file, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-            if isinstance(raw, list):
-                deps = [str(x) for x in raw]
-            elif isinstance(raw, dict) and isinstance(raw.get("dependencies"), list):
-                deps = [str(x) for x in raw["dependencies"]]
-        except (OSError, json.JSONDecodeError):
-            pass
-    total = 0
-    for dep in deps:
-        n, _ = copy_skill_tree(repo_root, dep, target, overwrite, dry_run, _installing=installing)
-        total += n
-    dst = os.path.join(target, CURSOR_DIR, "skills", skill_name)
-    if dry_run:
-        print(f"[dry-run] would merge skill {skill_name} -> {os.path.join(CURSOR_DIR, 'skills', skill_name)}/")
-        return total + 1, deps
-    os.makedirs(dst, exist_ok=True)
-    for dirpath, dirnames, filenames in os.walk(src):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != "__pycache__"]
-        rel = os.path.relpath(dirpath, src)
-        for fname in filenames:
-            if fname == "skill-deps.json":
-                continue
-            src_file = os.path.join(dirpath, fname)
-            rel_dir = rel if rel != "." else ""
-            dst_dir = os.path.join(dst, rel_dir) if rel_dir else dst
-            os.makedirs(dst_dir, exist_ok=True)
-            dst_file = os.path.join(dst_dir, fname)
-            if overwrite or not os.path.exists(dst_file):
-                shutil.copy2(src_file, dst_file)
-                total += 1
-    return total, deps
-
-
-def collect_skill_names(repo_root: str, pack_dirs: list[str]) -> list[str]:
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for pack_dir in pack_dirs:
-        meta = read_pack_yml(pack_dir)
-        for name in meta.get("skills") or []:
-            if name not in seen:
-                seen.add(name)
-                ordered.append(name)
-    return ordered
 
 
 def bootstrap_doctrine(pack_dir: str, target: str, dry_run: bool) -> int:
@@ -369,26 +256,6 @@ def bootstrap_doctrine(pack_dir: str, target: str, dry_run: bool) -> int:
     return n
 
 
-def sync_hub_doctrine_hook(repo_root: str, target: str, overwrite: bool, dry_run: bool) -> None:
-    """Refresh hub-owned doctrine hook scripts when engineering-doctrine hooks are installed."""
-    hook_files = ("doctrine_enforcement.py", "doctrine_setup_gate.py")
-    for name in hook_files:
-        src = os.path.join(repo_root, "cursor_hub", name)
-        dst = os.path.join(target, CURSOR_DIR, HOOKS, name)
-        if not os.path.isfile(src):
-            continue
-        if dry_run:
-            print(f"[dry-run] would sync {os.path.join(CURSOR_DIR, HOOKS, name)} from hub")
-            continue
-        if overwrite or not os.path.exists(dst):
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            if name.endswith(".py"):
-                try:
-                    os.chmod(dst, os.stat(dst).st_mode | 0o111)
-                except OSError:
-                    pass
-
 
 def read_pack_version(pack_dir: str) -> str | None:
     """Read version from pack.yml if present."""
@@ -406,27 +273,6 @@ def read_pack_version(pack_dir: str) -> str | None:
         pass
     return None
 
-
-def copy_tools(repo_root: str, target: str, dry_run: bool) -> None:
-    """Merge project-facing hub tools into target/.cursor/tools/.
-
-    Hub-only validators, the installer wrapper, and TTY helpers stay in the hub checkout.
-    """
-    src = os.path.join(repo_root, "tools")
-    dst = os.path.join(target, CURSOR_DIR, TOOLS_DIR)
-    if not os.path.isdir(src):
-        return
-    if dry_run:
-        print(f"[dry-run] would merge project tools into {CURSOR_DIR}/{TOOLS_DIR}/")
-        return
-    os.makedirs(dst, exist_ok=True)
-    for name in PROJECT_TOOLS:
-        src_file = os.path.join(src, name)
-        if not os.path.isfile(src_file):
-            continue
-        dst_file = os.path.join(dst, name)
-        shutil.copy2(src_file, dst_file)
-    print(f"  Merged tools into {CURSOR_DIR}/{TOOLS_DIR}/ (run from project root: python {CURSOR_DIR}/{TOOLS_DIR}/new_design_log.py --slug <name>).")
 
 
 def detect_install_collisions(pack_dirs: list[str]) -> list[str]:
@@ -461,6 +307,8 @@ GITIGNORE_BLOCK = "\n".join(
         ".cursor/harness/profile.json",
         ".cursor/harness/*.lock",
         ".cursor/harness/last_prompt.json",
+        ".cursor/harness/prompts/",
+        ".cursor/harness/last_stop.json",
         GITIGNORE_MARK_END,
         "",
     ]
@@ -553,6 +401,12 @@ def run_install(
     from cursor_hub import __version__ as hub_version
 
     plan = plan_install(repo_root, target, pack_dirs, overwrite=overwrite)
+    unsafe = [op for op in plan["operations"] if op.get("action") == "reject" or op.get("classification") == "unsafe_destination"]
+    if unsafe:
+        print("Error: installation plan contains unsafe destinations:", file=sys.stderr)
+        for op in unsafe:
+            print(f"  {op['path']}: {op['classification']}", file=sys.stderr)
+        return 1
     if dry_run:
         print("Installation plan:")
         for op in plan["operations"]:
@@ -583,6 +437,31 @@ def run_install(
                     "Fix or rename the existing hooks.json before reinstalling hook-bearing packs.",
                     file=sys.stderr,
                 )
+                if not dry_run:
+                    from cursor_hub.install_manifest import collect_owned_files, write_manifest
+                    from cursor_hub import __version__ as hub_version
+
+                    write_manifest(
+                        target,
+                        hub_version=hub_version,
+                        packs=pack_names,
+                        pack_versions={},
+                        requested_pack_versions={},
+                        profiles=["delivery"],
+                        owned_files=collect_owned_files(
+                            target,
+                            applied["owned_paths"],
+                            previous_owned=plan["previous_owned"],
+                            modified_paths=applied["modified"],
+                            owners=collect_hub_artifact_owners(repo_root, pack_dirs),
+                        ),
+                        conflicts=applied["conflicts"],
+                        skipped=applied["skipped"] + [{"path": "hooks.json", "reason": hooks_merge_err}],
+                        ambiguous=plan["ambiguous"],
+                        obsolete=plan["obsolete"],
+                        hub_root=repo_root,
+                        install_status="incomplete",
+                    )
                 return 1
             if merged_ok:
                 hooks_json_merged = True
@@ -597,7 +476,6 @@ def run_install(
 
         versions = {}
         resolved_names = []
-        previous_packs = list((plan.get("previous_owned") and []) or [])
         previous_manifest_packs = []
         from cursor_hub.install_manifest import load_manifest as _load_manifest
 
@@ -616,21 +494,33 @@ def run_install(
             if name not in merged_packs:
                 merged_packs.append(name)
         installed_versions = dict(previous_versions)
-        installed_versions.update(versions)
+        partial = bool(applied["skipped"] or applied["conflicts"] or applied["modified"])
+        if not partial:
+            installed_versions.update(versions)
+        mixed = []
+        prev_ver = previous_manifest.get("hub_version")
+        recorded_hub_version = hub_version if not partial else (prev_ver or hub_version)
+        if prev_ver and prev_ver != hub_version:
+            mixed.append(f"previous hub_version {prev_ver}; requested {hub_version}")
+        if partial:
+            mixed.append("installation is partial: required artifacts were skipped or preserved")
         profiles = ["delivery"]
         if "learning" in merged_packs or "learning" in pack_names:
             profiles.append("learning")
-        owned = collect_owned_files(target, applied["owned_paths"])
-        mixed = []
-        prev_ver = previous_manifest.get("hub_version")
-        if prev_ver and prev_ver != hub_version:
-            mixed.append(f"previous hub_version {prev_ver} upgraded to {hub_version}")
+        owned = collect_owned_files(
+            target,
+            applied["owned_paths"],
+            previous_owned=plan["previous_owned"],
+            modified_paths=applied["modified"],
+            owners=collect_hub_artifact_owners(repo_root, pack_dirs),
+        )
         write_manifest(
             target,
-            hub_version=hub_version,
+            hub_version=recorded_hub_version,
             packs=merged_packs,
             pack_versions=installed_versions,
             requested_pack_versions=versions,
+            install_status="partial" if partial else "complete",
             profiles=profiles,
             owned_files=owned,
             conflicts=applied["conflicts"],
@@ -651,7 +541,6 @@ def run_install(
             for item in applied["conflicts"]:
                 print(f"  {item['path']}: {item['reason']}")
         merge_project_gitignore(target, dry_run=False)
-        _ = previous_packs
 
     if dry_run:
         print("Dry run complete. No files written.")

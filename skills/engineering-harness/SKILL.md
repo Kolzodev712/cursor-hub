@@ -35,13 +35,14 @@ Cursor selects skills probabilistically from descriptions. After a class is chos
 
 ```bash
 cursor-hub task start --objective "..." --class bug --accept "..."
+cursor-hub task define <id> --accept "..." --scope "..."
 cursor-hub task start --objective "..." --class investigation --investigate
 cursor-hub task start --objective "..." --class performance --intent implement
 cursor-hub verify --task <id> --level completion
 cursor-hub verify --task <id> --check <check-id>
 cursor-hub task evaluate <id>
 cursor-hub task mark-ready <id>
-cursor-hub task accept <id>
+cursor-hub task accept <id> --human
 cursor-hub task resume <id>
 cursor-hub doctor .
 cursor-hub fingerprint

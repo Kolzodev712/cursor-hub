@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-26
+
+### Fixed
+
+- Installing or reinstalling engineering-doctrine or engineering-harness no longer removes the other pack's hooks. When both write gates are present, `hub_write_gate.py` composes them.
+- Automatic prompt classification no longer grants source writes for explanation, review, investigation, recommendation, or explicit restriction requests.
+- Later prompts can narrow an existing task's write authority. Prompt records are isolated by conversation and worktree.
+- Follow-up investigation such as `Now investigate ...` no longer keeps write authority merely because it starts with `now`.
+- Hook ownership matches `.cursor/hooks/<script>` paths rather than filename suffixes.
+- `uninstall --pack` removes that pack's unmodified owned files, keeps the installation manifest and shared files, and leaves the harness `.gitignore` block unless engineering-harness is the pack being removed.
+- Investigation evidence must point at a harness or design-log artifact. Judgment evidence must carry the current source fingerprint. Recorded checks must belong to the evaluating task.
+- Follow-ups such as `continue investigating` no longer keep write authority. Managed writes cannot escape the project or edit harness control files.
+- Verification records now advance task lifecycle state. Verification working directories are checked after symlink resolution.
+- Untagged 0.8.1 owned files recover pack attribution from the hub checkout during uninstall.
+- Reinstall preserves the original installed fingerprint of a locally modified hub-owned file, so uninstall keeps that file.
+- Requested pack versions are distinguished from installed versions. Partial installs are recorded as `partial`.
+- Installation rejects destinations that escape the project through a symlinked parent, destination symlink, or path traversal.
+- Acceptance evidence is validated against recorded checks, artifacts, findings, or judgments. Optional-review material findings still block readiness.
+- Writer reservation is atomic. READY and ACCEPTED transitions re-check current evidence.
+- Terminal, blocked, judgment, and budget-exhausted stop-hook outcomes no longer return `followup_message`.
+
+### Added
+
+- `cursor-hub task define` for acceptance criteria, scope, components, and authorized requirement changes.
+- `docs/migration-0.8.2.md` and `docs/live-cursor-acceptance.md`.
+- Regression coverage in `tests/test_harness_082.py`.
+
+### Removed
+
+- Unused installer copy helpers superseded by installation planning.
+
 ## [0.8.1] - 2026-12-26
 
 ### Fixed
@@ -195,7 +226,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation**: CATALOG.md, using-packs, cursor-primitives, authoring-guidelines, pack-versioning, feature-workflow example.
 - LICENSE (MIT), CHANGELOG.md.
 
-[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/Kolzodev712/cursor-hub/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Kolzodev712/cursor-hub/compare/v0.6.0...v0.7.0

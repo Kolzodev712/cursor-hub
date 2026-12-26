@@ -40,7 +40,7 @@ There are **three ways** to use commands:
 
 **Install:** included in `cursor-hub install --lang <language> all <target>`; or `cursor-hub install engineering-harness <target>`.
 
-**Contents:** `harness-ambient.mdc`, `/engineering-harness__task-start`, `/engineering-harness__evaluate`, `independent-reviewer` agent, skills `engineering-harness` and `design-log-methodology`, bootstrap/write-gate/stop hooks. See [docs/harness.md](docs/harness.md).
+**Contents:** `harness-ambient.mdc`, `/engineering-harness__task-start`, `/engineering-harness__evaluate`, `independent-reviewer` agent, skills `engineering-harness` and `design-log-methodology`, bootstrap/write-gate/stop hooks, and `hub_write_gate.py` when doctrine is also installed. See [docs/harness.md](docs/harness.md).
 
 ---
 

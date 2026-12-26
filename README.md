@@ -2,7 +2,7 @@
 
 A modular toolkit for Cursor-based AI engineering: reusable workflows, agent skills, project governance, verification gates, and an optional offline system-orchestration kit. You install the parts you want into a project's `.cursor/` directory from a Git checkout of this repository.
 
-Version 0.8.1 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
+Version 0.8.2 · [MIT](LICENSE) · Author and maintainer: Nikola Kolev ([Kolzodev712](https://github.com/Kolzodev712))
 
 ## What problems does cursor-hub solve?
 
@@ -97,7 +97,8 @@ The installer writes only inside the target's `.cursor/`:
 | `.cursor/tools/` | Project-facing helpers `new_design_log.py` and `validate_workflow_design_log.py`, merged by filename; extra local files are kept; same-named files are replaced. |
 | `.cursor/skills/` | Skills declared by a pack's `skills:` (for example `engineering-harness`, `design-log-methodology`, `engineering-doctrine`, `fault-first`, `system-orchestration`, `rust-best-practices`). |
 | `.cursor/design-log/README.md` | Created only when absent. Numbered logs are never touched. |
-| Doctrine pack only: `.cursor/hooks/`, `.cursor/hooks.json`, `.cursor/doctrine/` | Hook scripts copied and `hooks.json` **merged** (hub entries refreshed, your other entries preserved; the install errors out if an existing `hooks.json` is invalid JSON). Missing doctrine files are bootstrapped once. |
+| `.cursor/hooks/`, `.cursor/hooks.json` | Hook scripts copied and `hooks.json` **merged**. Each pack refreshes only its own entries. Doctrine and harness write gates compose when both packs are installed. Unrelated user hooks are preserved. The install errors out if an existing `hooks.json` is invalid JSON. |
+| Doctrine pack only: `.cursor/doctrine/` | Missing doctrine files are bootstrapped once. |
 
 ### Conflicts and overwrite behaviour
 
@@ -109,9 +110,9 @@ The installer writes only inside the target's `.cursor/`:
 
 ### Uninstall
 
-Installs write `.cursor/cursor-hub-manifest.json`. `cursor-hub uninstall <target>` removes unmodified verified hub-owned files and hub hook entries. Locally modified files, project-owned files, and ambiguous legacy paths are preserved. Numbered design logs and project doctrine are never treated as hub-owned. `hooks.json` remains when unrelated entries exist.
+Installs write `.cursor/cursor-hub-manifest.json`. `cursor-hub uninstall <target>` removes unmodified verified hub-owned files and hub hook entries. `cursor-hub uninstall --pack <name> <target>` removes only that pack. Locally modified files, project-owned files, and ambiguous legacy paths are preserved. Numbered design logs and project doctrine are never treated as hub-owned. `hooks.json` remains when unrelated entries exist.
 
-Day-to-day harness use: [docs/harness.md](docs/harness.md). Upgrade notes: [docs/migration-0.8.1.md](docs/migration-0.8.1.md). Diagnose with `cursor-hub doctor .`.
+Day-to-day harness use: [docs/harness.md](docs/harness.md). Upgrade notes: [docs/migration-0.8.2.md](docs/migration-0.8.2.md). Live-runtime procedure: [docs/live-cursor-acceptance.md](docs/live-cursor-acceptance.md). Diagnose with `cursor-hub doctor .`.
 
 ## Which components are optional?
 
@@ -136,7 +137,8 @@ Most of cursor-hub is **Markdown instructions** (rules, commands, agents, skills
 A small number of controls are **mechanical**:
 
 - **Doctrine hooks** (`engineering-doctrine` pack) run as Cursor project hooks. They deny substantive writes while repository setup is `INCOMPLETE`, `INVALID` or `STALE_SCHEMA`, and deny writes to classified paths until the required doctrine files were read in full in that session. An invalid `components.json` blocks all substantive writes (fail-closed).
-- **Harness verification** (`cursor-hub verify`) runs project-owned commands from `.cursor/harness/verification.json` and records evidence. Missing config is `BLOCKED`. The stop hook may request continuation; it does not itself run the suite.
+- **Harness verification** (`cursor-hub verify`) runs project-owned commands from `.cursor/harness/verification.json` and records evidence. Missing config is `BLOCKED`. The stop hook requests continuation only for bounded incomplete work; terminal and blocked outcomes stop without a follow-up. It does not itself run the suite.
+- **Harness write gate** refuses managed source edits until a durable task exists and the task authorizes writes. Explanation, review, investigation, and explicit restrictions do not grant write authority.
 - **Design-log validator** (`validate_workflow_design_log.py --step <step>`) checks that a recorded workflow step exists. Workflow commands tell the agent to run it; whether they do is still up to the agent. A stamp is not proof that implementation is correct.
 - **Repository validators and tests** (`validate_packs.py`, `validate_doctrine_sources.py`, `unittest`) check the hub's own content in CI.
 

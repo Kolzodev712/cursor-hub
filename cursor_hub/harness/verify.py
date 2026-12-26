@@ -132,6 +132,10 @@ def run_check(
     try:
         if os.path.commonpath([root_abs, cwd]) != root_abs:
             raise ConfigError(f"check {check_id}: cwd escapes project root")
+        real_root = os.path.realpath(root_abs)
+        real_cwd = os.path.realpath(cwd) if os.path.exists(cwd) else cwd
+        if os.path.commonpath([real_root, real_cwd]) != real_root:
+            raise ConfigError(f"check {check_id}: cwd escapes project root")
     except ValueError as e:
         raise ConfigError(f"check {check_id}: cwd escapes project root") from e
     timeout = float(spec.get("timeout_seconds", cfg.get("timeout_seconds", 120)))
@@ -227,7 +231,7 @@ def load_recorded_results(root: str, task_id: str) -> dict[str, dict[str, Any]]:
             record = read_json(path)
         except (OSError, ValueError):
             continue
-        if isinstance(record, dict) and record.get("check_id"):
+        if isinstance(record, dict) and record.get("check_id") and record.get("task_id") in {None, task_id}:
             out[str(record["check_id"])] = mark_stale_if_needed(record, source_fp, cfg_fp)
     return out
 

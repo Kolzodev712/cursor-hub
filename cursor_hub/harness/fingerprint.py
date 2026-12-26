@@ -27,6 +27,7 @@ DEFAULT_EXCLUDE_DIR_NAMES = frozenset(
 OPERATIONAL_PREFIXES = (
     ".cursor/harness/runs/",
     ".cursor/harness/tasks/",
+    ".cursor/harness/prompts/",
 )
 OPERATIONAL_FILES = frozenset(
     {
@@ -36,6 +37,8 @@ OPERATIONAL_FILES = frozenset(
         ".cursor/harness/task.lock",
         ".cursor/harness/verify.lock",
         ".cursor/harness/.gitignore",
+        ".cursor/harness/last_prompt.json",
+        ".cursor/harness/last_stop.json",
         ".cursor/cursor-hub-manifest.json",
     }
 )
@@ -70,6 +73,10 @@ CONFIG_NAMES = frozenset(
         "Gemfile.lock",
         "composer.json",
         "mix.exs",
+        "LICENSE",
+        "NOTICE",
+        ".gitignore",
+        "CODEOWNERS",
     }
 )
 SOURCE_SUFFIXES = (
@@ -125,6 +132,7 @@ SOURCE_SUFFIXES = (
     ".cfg",
     ".env.example",
     ".txt",
+    ".mdc",
     ".csv",
     ".graphql",
     ".gql",

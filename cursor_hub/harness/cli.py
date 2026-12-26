@@ -18,6 +18,7 @@ from .task import (
     TaskError,
     attach_criterion_evidence,
     cancel_task,
+    define_task,
     list_tasks,
     load_task,
     record_judgment,
@@ -154,7 +155,7 @@ def cmd_task_ready(args: argparse.Namespace) -> int:
 
 def cmd_task_accept(args: argparse.Namespace) -> int:
     try:
-        task = accept_task(_root(args), args.task, authority=args.authority)
+        task = accept_task(_root(args), args.task, authority=args.authority, human=bool(getattr(args, "human", False)))
     except TaskError as e:
         print(str(e), file=sys.stderr)
         return 1
@@ -206,13 +207,27 @@ def cmd_task_evidence(args: argparse.Namespace) -> int:
     root = _root(args)
     try:
         if args.criterion and args.judgment:
-            task = record_judgment(root, args.task, args.criterion, args.judgment)
+            task = record_judgment(root, args.task, args.criterion, args.judgment, authority=args.authority)
         elif args.criterion and args.check:
             task = attach_criterion_evidence(
                 root,
                 args.task,
                 args.criterion,
                 {"kind": "check", "check_id": args.check},
+            )
+        elif args.criterion and args.artifact:
+            task = attach_criterion_evidence(
+                root,
+                args.task,
+                args.criterion,
+                {"kind": args.kind or "investigation_result", "artifact": args.artifact},
+            )
+        elif args.criterion and args.finding:
+            task = attach_criterion_evidence(
+                root,
+                args.task,
+                args.criterion,
+                {"kind": "review_finding", "finding_id": args.finding},
             )
         else:
             task = load_task(root, args.task)
@@ -254,6 +269,31 @@ def cmd_task_review(args: argparse.Namespace) -> int:
         print(str(e), file=sys.stderr)
         return 1
     print(json.dumps(task.get("review"), indent=2))
+    return 0
+
+
+def cmd_task_define(args: argparse.Namespace) -> int:
+    scope = None
+    if args.scope or args.allow or args.protect:
+        scope = {
+            "summary": args.scope or "",
+            "allowed_paths": args.allow or [],
+            "protected_paths": args.protect or [],
+        }
+    try:
+        task = define_task(
+            _root(args),
+            args.task,
+            acceptance=args.accept or None,
+            scope=scope,
+            objective=args.objective,
+            components=args.component or None,
+            authorize_requirement_change=bool(args.authorize_requirement_change),
+        )
+    except TaskError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(json.dumps(task, indent=2))
     return 0
 
 
@@ -327,10 +367,12 @@ def cmd_stop_hook(_args: argparse.Namespace) -> int:
     try:
         payload = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError:
-        print(json.dumps({"followup_message": "Harness stop-hook: malformed JSON input."}))
+        print("Harness stop-hook: malformed JSON input.", file=sys.stderr)
+        print(json.dumps({}))
         return 0
     if not isinstance(payload, dict):
-        print(json.dumps({"followup_message": "Harness stop-hook: payload must be a JSON object."}))
+        print("Harness stop-hook: payload must be a JSON object.", file=sys.stderr)
+        print(json.dumps({}))
         return 0
     from cursor_hub.doctrine_enforcement import resolve_project_root
 
@@ -406,6 +448,7 @@ def configure_parser(subparsers: argparse._SubParsersAction) -> None:
     acc = task_sub.add_parser("accept", help="Accept a READY task with fresh evidence")
     acc.add_argument("task")
     acc.add_argument("--authority", default="cli")
+    acc.add_argument("--human", action="store_true", help="Record explicit human acceptance")
     acc.add_argument("target", nargs="?", default=".")
     acc.set_defaults(func=cmd_task_accept)
 
@@ -425,8 +468,24 @@ def configure_parser(subparsers: argparse._SubParsersAction) -> None:
     evidence.add_argument("--criterion")
     evidence.add_argument("--check")
     evidence.add_argument("--judgment")
+    evidence.add_argument("--artifact")
+    evidence.add_argument("--kind", choices=["investigation_result", "benchmark", "review_finding"])
+    evidence.add_argument("--finding")
+    evidence.add_argument("--authority", default="cli_operator")
     evidence.add_argument("target", nargs="?", default=".")
     evidence.set_defaults(func=cmd_task_evidence)
+
+    define = task_sub.add_parser("define", help="Record acceptance criteria, scope, and objective for a task")
+    define.add_argument("task")
+    define.add_argument("--accept", action="append")
+    define.add_argument("--scope")
+    define.add_argument("--allow", action="append")
+    define.add_argument("--protect", action="append")
+    define.add_argument("--objective")
+    define.add_argument("--component", action="append")
+    define.add_argument("--authorize-requirement-change", action="store_true")
+    define.add_argument("target", nargs="?", default=".")
+    define.set_defaults(func=cmd_task_define)
 
     findings = task_sub.add_parser("findings", help="Inspect or dispose review findings")
     findings.add_argument("task")

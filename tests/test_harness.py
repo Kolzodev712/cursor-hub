@@ -165,7 +165,7 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             manifest = load_manifest(target)
             self.assertIsNotNone(manifest)
-            self.assertEqual(manifest["hub_version"], "0.8.1")
+            self.assertEqual(manifest["hub_version"], "0.8.2")
             self.assertIn("engineering-harness", manifest["packs"])
             agents = os.listdir(os.path.join(target, ".cursor", "agents"))
             self.assertIn("rust-reviewer.md", agents)
